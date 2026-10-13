@@ -13,6 +13,7 @@ concurrency:
 env:
   DEFAULT_UV_VERSION: "0.12.x"
   # Match the Docker image: nltk refuses to read hardlinked data files, such as
+
   # the copy bundled with llama-index when uv links packages from its cache
   UV_LINK_MODE: copy
 permissions: {}
@@ -204,6 +205,7 @@ jobs:
         with:
           path: .mypy_cache
           # Keyed by OS, Python version, and dependency hashes
+
           key: ${{ runner.os }}-mypy-py${{ env.DEFAULT_PYTHON }}-${{ hashFiles('pyproject.toml', 'uv.lock') }}
           restore-keys: |
             ${{ runner.os }}-mypy-py${{ env.DEFAULT_PYTHON }}-

@@ -26,6 +26,7 @@ jobs:
     name: Automated PR Bot
     runs-on: ubuntu-latest
     # Runs after Anti-slop so the welcome comment can see whether the PR was closed
+
     # instead of racing it. Still runs if that job fails, so labeling is not lost.
     needs: Anti-slop
     if: ${{ !cancelled() }}
@@ -35,6 +36,7 @@ jobs:
     steps:
       - name: Label PR by file path or branch name
         # see .github/labeler.yml for the labeler config
+
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}

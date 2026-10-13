@@ -38,8 +38,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # ---- Frontend Build ----
       - name: Install pnpm
+        # ---- Frontend Build ----
+
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: src-ui/package.json
@@ -52,8 +53,9 @@ jobs:
         run: cd src-ui && pnpm install
       - name: Build frontend
         run: cd src-ui && pnpm run build --configuration production
-      # ---- Backend Setup ----
       - name: Set up Python
+        # ---- Backend Setup ----
+
         id: setup-python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -73,8 +75,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -qq --no-install-recommends gettext liblept5
-      # ---- Build Documentation ----
       - name: Build documentation
+        # ---- Build Documentation ----
+
         env:
           PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
         run: |
@@ -83,8 +86,9 @@ jobs:
             --dev \
             --frozen \
             zensical build --clean
-      # ---- Prepare Release ----
       - name: Generate requirements file
+        # ---- Prepare Release ----
+
         run: |
           uv export --quiet --no-dev --all-extras --emit-index-url --format requirements-txt --output-file requirements.txt
       - name: Compile messages
@@ -190,6 +194,7 @@ jobs:
           asset_name: paperless-ngx-${{ steps.get-version.outputs.version }}.tar.xz
           asset_content_type: application/x-xz
   # ---------------------------------------------------------------------------
+
   # Append changelog to docs (only on non-prerelease)
   # ---------------------------------------------------------------------------
   append-changelog:

@@ -36,8 +36,9 @@ repos:
         exclude_types:
           - pofile
           - json
-  # See https://github.com/prettier/prettier/issues/15742 for the fork reason
   - repo: https://github.com/rbubley/mirrors-prettier
+    # See https://github.com/prettier/prettier/issues/15742 for the fork reason
+
     rev: 'v3.9.6'
     hooks:
       - id: prettier
@@ -48,8 +49,9 @@ repos:
         additional_dependencies:
           - prettier@3.9.6
           - 'prettier-plugin-organize-imports@4.3.0'
-  # Python hooks
   - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Python hooks
+
     rev: v0.16.5
     hooks:
       - id: ruff-check
@@ -59,13 +61,15 @@ repos:
     hooks:
       - id: pyproject-fmt
         additional_dependencies: [tomli]
-  # Dockerfile hooks
   - repo: https://github.com/AleksaC/hadolint-py
+    # Dockerfile hooks
+
     rev: v2.15.1
     hooks:
       - id: hadolint
-  # Shell script hooks
   - repo: https://github.com/lovesegfault/beautysh
+    # Shell script hooks
+
     rev: v6.4.3
     hooks:
       - id: beautysh

@@ -18,6 +18,7 @@ ci-cd:
       - any-glob-to-any-file:
           - '.github/**'
 # pr types
+
 bug:
   - head-branch:
       - ['^fix']

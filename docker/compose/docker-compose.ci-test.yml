@@ -10,6 +10,7 @@ services:
     network_mode: host
     restart: unless-stopped
     # The gotenberg chromium route is used to convert .eml files. We do not
+
     # want to allow external content like tracking pixels or even javascript.
     command:
       - "gotenberg"

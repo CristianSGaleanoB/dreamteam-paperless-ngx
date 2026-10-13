@@ -1,21 +1,17 @@
 # Throwaway US-014 proof of concept.
 # It is not production-ready and must not be merged until its runner result is reviewed.
-
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
     - if: $CI_COMMIT_BRANCH
-
 stages:
   - validate
   - test
-
 variables:
   UV_LINK_MODE: copy
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-
 default:
   image: ghcr.io/astral-sh/uv:0.13.0-python3.12-trixie
   cache:
@@ -25,7 +21,6 @@ default:
     paths:
       - .cache/uv/
       - .cache/pip/
-
 lint:
   stage: validate
   script:
@@ -38,7 +33,6 @@ lint:
         - "uv.lock"
         - ".pre-commit-config.yaml"
         - ".gitlab-ci.yml"
-
 backend-smoke:
   stage: test
   services:
