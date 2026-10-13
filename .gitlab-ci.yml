@@ -57,7 +57,7 @@ backend-smoke:
     FF_NETWORK_PER_BUILD: "1"
   before_script:
     - apt-get update -qq
-    - apt-get install -qq --no-install-recommends libmagic1 unpaper tesseract-ocr imagemagick ghostscript poppler-utils
+    - apt-get install -qq --no-install-recommends fonts-liberation libmagic1 unpaper tesseract-ocr imagemagick ghostscript poppler-utils
     - uv sync --group testing --frozen
   script:
     - uv run --dev --frozen pytest src/paperless/tests/parsers/test_text_parser.py src/documents/tests/search/test_backend.py src/documents/tests/test_api_documents.py -m "not live and not tika and not gotenberg and not nginx" --junitxml=junit.xml --cov-report=xml:coverage.xml
