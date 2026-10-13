@@ -80,6 +80,7 @@ virtualenv
 /docker-compose.yml
 .ruff_cache/
 .mypy_cache/
+.codegraph/
 
 # Used for development
 scripts/import-for-development

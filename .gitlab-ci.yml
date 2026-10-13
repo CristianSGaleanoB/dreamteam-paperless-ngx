@@ -12,11 +12,12 @@ stages:
   - validate
   - test
 
+variables:
+  UV_LINK_MODE: copy
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
 default:
   image: ghcr.io/astral-sh/uv:0.12-python3.12-bookworm
-  variables:
-    UV_LINK_MODE: copy
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   cache:
     key:
       files:
