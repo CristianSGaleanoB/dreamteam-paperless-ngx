@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "notes": "Fixed corpus for comparing legacy OCR against the ACL shadow flow. Files live in the Django backend and are referenced by relative path. Expected text and latency are captured in the container with tesseract installed.",
+  "ocrDefaults": {
+    "language": "eng",
+    "mode": "auto",
+    "outputType": "pdfa",
+    "archiveFileGeneration": "auto"
+  },
+  "documents": [
+    {
+      "id": "scan-pdf",
+      "path": "../src/documents/tests/samples/simple.pdf",
+      "mimeType": "application/pdf",
+      "sha256": "1093cf6e32adbd16b06969df09215d42c4a3a8938cc18b39455953f08d1ff2ab",
+      "sizeBytes": 22926,
+      "expectedParser": "RasterisedDocumentParser",
+      "delegatesToAcl": true
+    },
+    {
+      "id": "scan-png",
+      "path": "../src/documents/tests/samples/simple.png",
+      "mimeType": "image/png",
+      "sha256": "1f29412fed222ae16cdb205194ac0d4c25831394a133ba21a88ec5e8ca949821",
+      "sizeBytes": 7913,
+      "expectedParser": "RasterisedDocumentParser",
+      "delegatesToAcl": true
+    },
+    {
+      "id": "scan-jpg",
+      "path": "../src/documents/tests/samples/simple.jpg",
+      "mimeType": "image/jpeg",
+      "sha256": "92ccd25bb22ec5f9dee6cd43e73d4ec66e6b9ae3d6536c0cc1b0cc8016b7751d",
+      "sizeBytes": 17740,
+      "expectedParser": "RasterisedDocumentParser",
+      "delegatesToAcl": true
+    },
+    {
+      "id": "scan-tiff",
+      "path": "../src/documents/tests/samples/simple.tiff",
+      "mimeType": "image/tiff",
+      "sha256": "593a27f6540da4d50cc8900ee81d0b1b633244994f5b8f534ee2ab0532af13c9",
+      "sizeBytes": 57135,
+      "expectedParser": "RasterisedDocumentParser",
+      "delegatesToAcl": true
+    },
+    {
+      "id": "plain-text",
+      "path": "../src/documents/tests/samples/simple.txt",
+      "mimeType": "text/plain",
+      "sha256": "649b8b471e7d7bc175eec758a7006ac693c434c8297c07db15286788c837154a",
+      "sizeBytes": 21,
+      "expectedParser": "TextDocumentParser",
+      "delegatesToAcl": false
+    },
+    {
+      "id": "corrupt-pdf",
+      "path": "../src/documents/tests/samples/invalid_pdf.pdf",
+      "mimeType": "application/pdf",
+      "sha256": "49a7d4ac92ba3e442154128868c35a5021549037c365097a6f36de3c414432c1",
+      "sizeBytes": 215166,
+      "expectedParser": "RasterisedDocumentParser",
+      "delegatesToAcl": true,
+      "expectFailure": true
+    }
+  ]
+}

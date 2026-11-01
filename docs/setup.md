@@ -134,6 +134,75 @@ Your Paperless-ngx instance should now be accessible at
 When you first access the web interface, you will be prompted to create
 a [superuser](usage.md#superusers) account.
 
+#### OCR delegation to the ACL {#acl_setup data-toc-label="OCR delegation to the ACL"}
+
+!!! info "Team extension"
+
+    This section documents our capstone's OCR Anti-Corruption Layer. It is
+    not part of upstream Paperless-ngx. Plain `docker compose up -d` keeps
+    working exactly as described above, with local Tesseract and no ACL.
+
+The ACL slice adds two services next to the standard stack:
+
+| Service      | Image                      | Port | Purpose                                     |
+| ------------ | -------------------------- | ---- | ------------------------------------------- |
+| `acl`        | built from `PaperlessAcl/` | 8080 | Translates Django <-> versioned v1 events   |
+| `echoworker` | built from `PaperlessAcl/` | --   | Temporary stand-in for the OCR microservice |
+
+Valkey comes from the standard compose file, and the file Claim Check
+is a real AWS S3 bucket. The delegation itself is governed by the
+`PAPERLESS_OCR_ACL_ENABLED` flag and is off unless enabled.
+
+1.  Copy the credential template and fill it in (the file is
+    git-ignored, never commit real values):
+
+    ```shell-session
+    cp PaperlessAcl/acl.aws.env.sample PaperlessAcl/acl.aws.env
+    ```
+
+    Each teammate uses their own bucket and an IAM user limited to
+    `PutObject`, `GetObject`, `DeleteObject`, and `ListBucket` on
+    that bucket.
+
+2.  Bring up the combined project (the first run builds the local
+    `paperless-ngx:local` image from this repo, which takes several
+    minutes):
+
+    ```shell-session
+    docker compose -f docker-compose.yml -f docker-compose.acl-override.yml \
+      -f PaperlessAcl/docker-compose.acl.yml up -d --build
+    ```
+
+    The override file only changes the `webserver` service (local
+    image, flag, endpoint) without editing the upstream compose
+    file. All three files merge into one project sharing a network.
+
+3.  Verify the slice is healthy:
+
+    ```shell-session
+    curl http://localhost:8080/health/live   # {"status":"Healthy"}
+    ```
+
+4.  Open `http://127.0.0.1:8000`, upload a scanned PDF, and check its
+    content: `echo worker test text` proves the document traveled
+    through the ACL. Real extracted text means delegation is off and
+    local Tesseract handled it.
+
+To stop everything while keeping data, run the same three `-f`
+command with `down`. Useful checks when something looks wrong:
+
+| Symptom                   | Likely cause                                |
+| ------------------------- | ------------------------------------------ |
+| `env file ... not found`  | `PaperlessAcl/acl.aws.env` was never created |
+| `acl-1` restarting        | Missing bucket or credentials without access |
+| Typed `TIMEOUT` on upload | Worker or broker unreachable; read `acl` logs |
+| dead-letter XLEN grows    | Invalid completion events; inspect the stream |
+
+Further reading: the [ACL README](../PaperlessAcl/README.md) (endpoints
+and runbook) and the architecture records
+[ADR-0001](../../docs/adr/0001-ocr-acl-slice.md) and
+[ADR-0002](../../docs/adr/0002-ocr-acl-transporte-real.md).
+
 #### Optional Advanced Compose Configurations {#advanced_compose data-toc-label="Advanced Compose Configurations"}
 
 **Rootless**
