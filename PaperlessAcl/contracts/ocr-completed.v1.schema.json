@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paperless-ngx.local/contracts/ocr.completed.v1.json",
+  "title": "OcrCompleted v1",
+  "description": "Envelope + payload published by the OCR microservice on ocr.completed.v1. Wire format: camelCase.",
+  "type": "object",
+  "required": ["eventId", "eventType", "schemaVersion", "jobId", "correlationId", "traceparent", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": { "type": "string", "const": "ocr.completed" },
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "jobId": { "type": "string", "format": "uuid" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "traceparent": { "type": "string" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "required": ["outcome", "pageCount", "processingDurationSeconds", "engineUsed"],
+      "properties": {
+        "outcome": { "type": "string", "enum": ["SUCCESS", "EMPTY_TEXT", "CORRUPT", "UNSUPPORTED", "TIMEOUT"] },
+        "extractedText": { "type": ["string", "null"] },
+        "archiveObjectKey": { "type": ["string", "null"] },
+        "archiveChecksum": { "type": ["string", "null"] },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "processingDurationSeconds": { "type": "number", "minimum": 0 },
+        "engineUsed": { "type": "string", "minLength": 1 },
+        "failureReason": { "type": ["string", "null"] },
+        "retryable": { "type": "boolean" }
+      }
+    }
+  }
+}
