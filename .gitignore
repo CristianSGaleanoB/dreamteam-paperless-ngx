@@ -123,3 +123,6 @@ celerybeat-schedule*
 /PaperlessAcl/**/TestResults/
 # AWS credentials for the ACL slice (see acl.aws.env.sample)
 /PaperlessAcl/acl.aws.env
+
+# Gentleman
+/.atl
