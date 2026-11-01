@@ -197,6 +197,7 @@ class ParserRegistry:
         that log output is predictable; scoring determines which parser wins
         at runtime regardless of registration order.
         """
+        from paperless.parsers.acl import AclOcrParser
         from paperless.parsers.mail import MailDocumentParser
         from paperless.parsers.remote import RemoteDocumentParser
         from paperless.parsers.tesseract import RasterisedDocumentParser
@@ -208,6 +209,9 @@ class ParserRegistry:
         self.register_builtin(TikaDocumentParser)
         self.register_builtin(MailDocumentParser)
         self.register_builtin(RasterisedDocumentParser)
+        # Last on purpose: at equal scores the earlier parser wins, so an
+        # explicitly configured remote engine keeps priority over the ACL.
+        self.register_builtin(AclOcrParser)
 
     # ------------------------------------------------------------------
     # Discovery
