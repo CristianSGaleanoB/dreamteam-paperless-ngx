@@ -125,9 +125,9 @@ S3 is the configured bucket. Full team guide:
 - `ARCHIVE_MISSING` result: the service announced an archive PDF
   that is not in the Claim Check. Check the microservice side.
 - Dead-letter: `docker compose exec broker valkey-cli XLEN
-  ocr.dead-letter.v1` shows how many invalid messages landed.
+ocr.dead-letter.v1` shows how many invalid messages landed.
 - S3 orphans: `aws s3api list-objects-v2 --bucket BUCKET
-  --prefix jobs/` must come back empty after each job.
+--prefix jobs/` must come back empty after each job.
 
 ## Status
 

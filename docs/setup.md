@@ -191,10 +191,10 @@ is a real AWS S3 bucket. The delegation itself is governed by the
 To stop everything while keeping data, run the same three `-f`
 command with `down`. Useful checks when something looks wrong:
 
-| Symptom                   | Likely cause                                |
-| ------------------------- | ------------------------------------------ |
-| `env file ... not found`  | `PaperlessAcl/acl.aws.env` was never created |
-| `acl-1` restarting        | Missing bucket or credentials without access |
+| Symptom                   | Likely cause                                  |
+| ------------------------- | --------------------------------------------- |
+| `env file ... not found`  | `PaperlessAcl/acl.aws.env` was never created  |
+| `acl-1` restarting        | Missing bucket or credentials without access  |
 | Typed `TIMEOUT` on upload | Worker or broker unreachable; read `acl` logs |
 | dead-letter XLEN grows    | Invalid completion events; inspect the stream |
 
