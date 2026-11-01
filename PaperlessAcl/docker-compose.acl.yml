@@ -18,7 +18,6 @@ services:
       - Acl__JobStore=Redis
       - Acl__ClaimCheck=S3
       - Acl__Redis__ConnectionString=broker:6379,abortConnect=false
-
   echoworker:
     build:
       context: PaperlessAcl

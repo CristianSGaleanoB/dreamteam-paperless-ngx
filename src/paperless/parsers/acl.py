@@ -165,7 +165,7 @@ class AclOcrParser:
 
         endpoint = settings.OCR_ACL_ENDPOINT.rstrip("/")
         try:
-            with open(document_path, "rb") as f:
+            with Path(document_path).open("rb") as f:
                 response = httpx.post(
                     f"{endpoint}/api/ocr/process",
                     files={"file": (filename, f, mime_type)},
