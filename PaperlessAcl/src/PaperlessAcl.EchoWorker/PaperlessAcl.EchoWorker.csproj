@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-PaperlessAcl.EchoWorker-2b0f3634-e0b5-41f2-902b-fcabdac68d9c</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PaperlessAcl.Abstractions\PaperlessAcl.Abstractions.csproj" />
+    <ProjectReference Include="..\PaperlessAcl.Ocr\PaperlessAcl.Ocr.csproj" />
+  </ItemGroup>
+</Project>

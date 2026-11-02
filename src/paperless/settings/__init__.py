@@ -946,6 +946,15 @@ ARCHIVE_FILE_GENERATION = get_choice_from_env(
     default="auto",
 )
 
+# Delegation of raster OCR to the external PaperlessAcl service
+# (Strangler Fig). Off by default: the legacy in-process Tesseract
+# path is used unless this flag is enabled.
+OCR_ACL_ENABLED: Final[bool] = get_bool_from_env("PAPERLESS_OCR_ACL_ENABLED")
+
+OCR_ACL_ENDPOINT = os.getenv("PAPERLESS_OCR_ACL_ENDPOINT", "http://localhost:8080")
+
+OCR_ACL_TIMEOUT = get_int_from_env("PAPERLESS_OCR_ACL_TIMEOUT", 120)
+
 OCR_IMAGE_DPI = get_int_from_env("PAPERLESS_OCR_IMAGE_DPI")
 
 OCR_CLEAN = os.getenv("PAPERLESS_OCR_CLEAN", "clean")

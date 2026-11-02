@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PaperlessAcl.Abstractions/PaperlessAcl.Abstractions.csproj" />
+    <Project Path="src/PaperlessAcl.EchoWorker/PaperlessAcl.EchoWorker.csproj" />
+    <Project Path="src/PaperlessAcl.Ocr/PaperlessAcl.Ocr.csproj" />
+    <Project Path="src/PaperlessAcl.Search/PaperlessAcl.Search.csproj" />
+    <Project Path="src/PaperlessAcl.Service/PaperlessAcl.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PaperlessAcl.Tests/PaperlessAcl.Tests.csproj" />
+  </Folder>
+</Solution>

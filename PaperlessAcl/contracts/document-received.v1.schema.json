@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://paperless-ngx.local/contracts/ocr.document-received.v1.json",
+  "title": "DocumentReceived v1",
+  "description": "Envelope + payload published by the ACL on ocr.document-received.v1. Wire format: camelCase.",
+  "type": "object",
+  "required": ["eventId", "eventType", "schemaVersion", "jobId", "correlationId", "traceparent", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": { "type": "string", "const": "ocr.document-received" },
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "jobId": { "type": "string", "format": "uuid" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "traceparent": { "type": "string" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "required": ["trigger", "objectKey", "mimeType", "checksum", "sizeBytes", "options"],
+      "properties": {
+        "trigger": { "type": "string", "enum": ["CONSUME", "REPROCESS"] },
+        "objectKey": { "type": "string", "minLength": 1 },
+        "mimeType": { "type": "string", "minLength": 1 },
+        "checksum": { "type": "string", "minLength": 1 },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "deadlineSeconds": { "type": "integer", "minimum": 1 },
+        "options": {
+          "type": "object",
+          "required": ["language", "mode", "outputType", "produceArchive", "remoteOcr", "dpi"],
+          "properties": {
+            "language": { "type": "string", "minLength": 1 },
+            "mode": { "type": "string", "minLength": 1 },
+            "outputType": { "type": "string", "minLength": 1 },
+            "produceArchive": { "type": "boolean" },
+            "remoteOcr": { "type": "boolean" },
+            "dpi": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    }
+  }
+}

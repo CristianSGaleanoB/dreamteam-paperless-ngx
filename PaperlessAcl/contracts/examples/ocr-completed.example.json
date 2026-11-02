@@ -1,0 +1,20 @@
+{
+  "eventId": "44444444-4444-4444-8444-444444444444",
+  "eventType": "ocr.completed",
+  "schemaVersion": "1.0",
+  "jobId": "22222222-2222-4222-8222-222222222222",
+  "correlationId": "33333333-3333-4333-8333-333333333333",
+  "traceparent": "00-33333333333343338333333333333333-0000000000000001-01",
+  "occurredAt": "2026-10-31T20:00:05Z",
+  "payload": {
+    "outcome": "SUCCESS",
+    "extractedText": "Example document content.",
+    "archiveObjectKey": "jobs/22222222-2222-4222-8222-222222222222/output/archive.pdf",
+    "archiveChecksum": "abc123def456",
+    "pageCount": 2,
+    "processingDurationSeconds": 4.5,
+    "engineUsed": "ocrmypdf/tesseract",
+    "failureReason": null,
+    "retryable": false
+  }
+}

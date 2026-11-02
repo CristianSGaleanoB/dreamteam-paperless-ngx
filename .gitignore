@@ -116,3 +116,13 @@ celerybeat-schedule*
 
 # Git worktree local folder
 .worktrees
+
+# .NET build artifacts (PaperlessAcl)
+/PaperlessAcl/**/bin/
+/PaperlessAcl/**/obj/
+/PaperlessAcl/**/TestResults/
+# AWS credentials for the ACL slice (see acl.aws.env.sample)
+/PaperlessAcl/acl.aws.env
+
+# Gentleman
+/.atl

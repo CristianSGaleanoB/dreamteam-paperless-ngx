@@ -1,0 +1,30 @@
+# OCR ACL slice: ACL service + temporary test worker.
+# Valkey comes from the Paperless compose ("broker" service) when brought
+# up as a combined project. The Claim Check is real AWS S3.
+# Credentials go in acl.aws.env (git-ignored, see acl.aws.env.sample).
+services:
+  acl:
+    build:
+      context: PaperlessAcl
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - PaperlessAcl/acl.aws.env
+    environment:
+      - Acl__MaxRetries=2
+      - Acl__TimeoutSeconds=120
+      - Acl__Transport=Streams
+      - Acl__JobStore=Redis
+      - Acl__ClaimCheck=S3
+      - Acl__Redis__ConnectionString=broker:6379,abortConnect=false
+  echoworker:
+    build:
+      context: PaperlessAcl
+      dockerfile: Dockerfile.echoworker
+    env_file:
+      - PaperlessAcl/acl.aws.env
+    environment:
+      - Acl__Redis__ConnectionString=broker:6379,abortConnect=false
+    depends_on:
+      - acl
