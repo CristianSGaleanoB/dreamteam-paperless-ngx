@@ -127,5 +127,8 @@ celerybeat-schedule*
 # Gentleman
 /.atl
 
+# CodeGraph index
+/.codegraph/
+
 # Local ODD task tracking
 /odd/
