@@ -126,3 +126,6 @@ celerybeat-schedule*
 
 # Gentleman
 /.atl
+
+# Local ODD task tracking
+/odd/
