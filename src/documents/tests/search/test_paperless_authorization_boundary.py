@@ -74,12 +74,15 @@ class TestPaperlessAuthorizationBoundary:
         assign_perm("view_document", viewers, group_document)
 
         backend = get_backend()
-        missing_candidate_id = max(
-            owner_document.pk,
-            direct_document.pk,
-            group_document.pk,
-            unowned_document.pk,
-        ) + 1
+        missing_candidate_id = (
+            max(
+                owner_document.pk,
+                direct_document.pk,
+                group_document.pk,
+                unowned_document.pk,
+            )
+            + 1
+        )
         candidate_ids = [
             unowned_document.pk,
             missing_candidate_id,
