@@ -524,7 +524,8 @@ def parser_for_intake(consumer, parser, produce_archive):
         )
         content = (
             ocr_general.read_input(
-                consumer.working_copy, settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES,
+                consumer.working_copy,
+                settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES,
             )
             if intake.evidence.get("general_ocr")
             else consumer.working_copy.read_bytes()

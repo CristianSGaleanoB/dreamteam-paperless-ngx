@@ -55,7 +55,8 @@ def pdf(*, large=False):
     padding = b"%" + b" " * 10485760 + b"\n"
     result = content[:xref] + padding + content[xref:]
     return result.replace(
-        f"startxref\n{xref}\n".encode(), f"startxref\n{xref + len(padding)}\n".encode(),
+        f"startxref\n{xref}\n".encode(),
+        f"startxref\n{xref + len(padding)}\n".encode(),
     )
 
 
@@ -77,12 +78,16 @@ def general_settings(settings):
 
 @pytest.mark.parametrize("large", [False, True])
 def test_general_reprocess_registers_without_cohort_or_hash_allowlist(
-    admission, general_settings, monkeypatch, large,
+    admission,
+    general_settings,
+    monkeypatch,
+    large,
 ):
     _, document, user = admission
     document.source_path.write_bytes(pdf(large=large))
     monkeypatch.setattr(
-        "documents.ocr_reprocess_connector.check_remote_available", lambda factory: None,
+        "documents.ocr_reprocess_connector.check_remote_available",
+        lambda factory: None,
     )
     result = admit_reprocess([document.pk], user)
     app = OcrApplication.objects.get(pk=result["ocr_application_id"])
@@ -98,7 +103,8 @@ def test_general_reprocess_registers_without_cohort_or_hash_allowlist(
 
 
 def test_general_switch_disabled_preserves_legacy_without_an_attempt(
-    admission, general_settings,
+    admission,
+    general_settings,
 ):
     _, document, user = admission
     general_settings.OCR_SERVICE_MICROSERVICE = False
@@ -107,7 +113,8 @@ def test_general_switch_disabled_preserves_legacy_without_an_attempt(
 
 
 def test_general_reprocess_authorization_and_input_budget_remain_mandatory(
-    admission, general_settings,
+    admission,
+    general_settings,
 ):
     _, document, _ = admission
     denied = User.objects.create_user(username="general-denied")
@@ -120,7 +127,9 @@ def test_general_reprocess_authorization_and_input_budget_remain_mandatory(
 
 
 def test_general_upload_dispatch_uses_existing_intake_without_task_allowlist(
-    upload, general_settings, monkeypatch,
+    upload,
+    general_settings,
+    monkeypatch,
 ):
     input_doc, metadata, _ = upload
     input_doc.original_file.write_bytes(pdf())
@@ -131,7 +140,8 @@ def test_general_upload_dispatch_uses_existing_intake_without_task_allowlist(
         metadata=SimpleNamespace(owner_id=metadata.owner_id, remote_ocr=False),
     )
     monkeypatch.setattr(
-        "documents.ocr_intake.check_remote_available", lambda factory: None,
+        "documents.ocr_intake.check_remote_available",
+        lambda factory: None,
     )
 
     class Dispatched(Exception):
@@ -146,7 +156,7 @@ def test_general_upload_dispatch_uses_existing_intake_without_task_allowlist(
         token = _intake.set((intake, stack))
         try:
             with pytest.raises(Dispatched):
-                parser_for_intake(consumer, parser, False)
+                parser_for_intake(consumer, parser, produce_archive=False)
         finally:
             _intake.reset(token)
     intake.refresh_from_db()
@@ -160,7 +170,8 @@ def test_general_upload_dispatch_uses_existing_intake_without_task_allowlist(
 
 
 def test_general_upload_rejects_cross_channel_or_changed_input_on_retry(
-    upload, general_settings,
+    upload,
+    general_settings,
 ):
     input_doc, metadata, _ = upload
     first = allocate("general-retry", input_doc, metadata)
@@ -172,7 +183,9 @@ def test_general_upload_rejects_cross_channel_or_changed_input_on_retry(
 
 @pytest.mark.parametrize("present", [False, True])
 def test_general_multipage_intake_completion_and_redelivery_preserve_one_canonical_binding(
-    upload, general_settings, present,
+    upload,
+    general_settings,
+    present,
 ):
     input_doc, metadata, user = upload
     input_doc.original_file.write_bytes(pdf())
@@ -190,7 +203,10 @@ def test_general_multipage_intake_completion_and_redelivery_preserve_one_canonic
     }
     token = uuid4()
     OcrMutation.objects.create(
-        token=token, roots=[], generations={}, kind="legacy-intake",
+        token=token,
+        roots=[],
+        generations={},
+        kind="legacy-intake",
     )
     intake.mutation_id = token
     intake.state = "applying"
@@ -240,7 +256,8 @@ def test_general_multipage_intake_completion_and_redelivery_preserve_one_canonic
 
 
 def test_general_uncertain_intake_remains_held_after_switch_rollback(
-    upload, general_settings,
+    upload,
+    general_settings,
 ):
     input_doc, metadata, _ = upload
     intake = allocate("general-uncertain", input_doc, metadata)
@@ -268,7 +285,8 @@ def general_result(continuation, request, monkeypatch, settings):
     settings.OCR_I7_APPLICATION_ENABLED = True
     monkeypatch.setattr(tasks, "should_produce_archive", lambda *args: present)
     monkeypatch.setattr(
-        "documents.consumer.should_produce_archive", lambda *args: present,
+        "documents.consumer.should_produce_archive",
+        lambda *args: present,
     )
     user = User.objects.create_user(username="general-canonical")
     user.user_permissions.add(Permission.objects.get(codename="change_document"))
@@ -348,19 +366,24 @@ def general_result(continuation, request, monkeypatch, settings):
 
 def stage(app, result):
     return stage_materialized_result(
-        app.pk, result, maximum_text_bytes=4096, maximum_pdf_bytes=4096,
+        app.pk,
+        result,
+        maximum_text_bytes=4096,
+        maximum_pdf_bytes=4096,
     )
 
 
 def test_general_result_reuses_original_canonical_writer_once(
-    continuation, general_result,
+    continuation,
+    general_result,
 ):
     document, parser, _, _, backend, cache, _ = continuation
     app, result, archive = general_result
     stage(app, result)
     stage(app, result)
     tasks.update_document_content_maybe_archive_file(
-        document.pk, ocr_application_id=str(app.pk),
+        document.pk,
+        ocr_application_id=str(app.pk),
     )
     document.refresh_from_db()
     assert document.content == "general service text"
@@ -369,7 +392,8 @@ def test_general_result_reuses_original_canonical_writer_once(
     )
     assert OcrApplication.objects.get(pk=app.pk).state == "applied"
     tasks.update_document_content_maybe_archive_file(
-        document.pk, ocr_application_id=str(app.pk),
+        document.pk,
+        ocr_application_id=str(app.pk),
     )
     backend.add_or_update.assert_called_once()
     cache.assert_called_once()
@@ -391,7 +415,9 @@ def test_general_result_reuses_original_canonical_writer_once(
     ],
 )
 def test_general_conflicting_materialization_never_becomes_ready(
-    general_result, field, value,
+    general_result,
+    field,
+    value,
 ):
     app, result, _ = general_result
     with pytest.raises(CoordinationConflict, match="RESULT_BINDING"):
@@ -401,7 +427,8 @@ def test_general_conflicting_materialization_never_becomes_ready(
 
 
 def test_general_staged_text_integrity_and_revoked_permission_block_application(
-    continuation, general_result,
+    continuation,
+    general_result,
 ):
     document = continuation[0]
     app, result, _ = general_result
@@ -409,7 +436,8 @@ def test_general_staged_text_integrity_and_revoked_permission_block_application(
     User.objects.get(pk=app.initiator_pk).user_permissions.clear()
     with pytest.raises(CoordinationConflict, match="AUTHORIZATION_DENIED"):
         tasks.update_document_content_maybe_archive_file(
-            document.pk, ocr_application_id=str(app.pk),
+            document.pk,
+            ocr_application_id=str(app.pk),
         )
     document.refresh_from_db()
     assert document.content == "old content"
