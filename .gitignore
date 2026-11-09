@@ -331,5 +331,3 @@ install-sh
 autom4te.cache/
 *.tar.gz
 tarballs/
-.env
-paperless-ngx/PaperlessAcl/.env
