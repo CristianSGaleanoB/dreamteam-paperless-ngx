@@ -1,68 +1,44 @@
-using Amazon;
-using Amazon.S3;
 using Microsoft.Extensions.Options;
-using PaperlessAcl.Abstractions;
 using PaperlessAcl.Ocr.Adapters;
 using PaperlessAcl.Ocr.Infrastructure;
-using PaperlessAcl.Ocr.Interfaces;
 using PaperlessAcl.Service;
 using PaperlessAcl.Service.Endpoints;
-using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.Configure<AclOptions>(builder.Configuration.GetSection("Acl"));
-var options = builder.Configuration.GetSection("Acl").Get<AclOptions>() ?? new AclOptions();
-
-IConnectionMultiplexer? redis = null;
-if (options.Transport == "Streams" || options.JobStore == "Redis")
-{
-    redis = ConnectionMultiplexer.Connect(options.Redis.ConnectionString);
-    builder.Services.AddSingleton(redis);
-}
-
-IAmazonS3? s3 = null;
-if (options.ClaimCheck == "S3")
-{
-    s3 = options.S3.Region is null
-        ? new AmazonS3Client()
-        : new AmazonS3Client(RegionEndpoint.GetBySystemName(options.S3.Region));
-    builder.Services.AddSingleton(s3);
-}
-
-builder.Services.AddSingleton<IJobStore>(_ => options.JobStore == "Redis"
-    ? new RedisJobStore(redis!)
-    : new InMemoryJobStore());
-
-builder.Services.AddSingleton<IClaimCheckStore>(_ => options.ClaimCheck == "S3"
-    ? new S3ClaimCheckStore(s3!, options.S3.Bucket)
-    : new InMemoryClaimCheckStore());
-
-builder.Services.AddSingleton<IOcrServiceClient>(sp => options.Transport == "Streams"
-    ? new StreamsOcrServiceClient(redis!)
-    : new MockOcrServiceClient(sp.GetRequiredService<IClaimCheckStore>()));
-
-builder.Services.AddSingleton<IOcrStatusClient, JobStoreOcrStatusClient>();
-builder.Services.AddSingleton<IOcrAclAdapter>(sp => new OcrAclAdapter(
-    sp.GetRequiredService<IOcrServiceClient>(),
-    sp.GetRequiredService<IJobStore>(),
-    sp.GetRequiredService<IClaimCheckStore>(),
-    sp.GetRequiredService<IOptions<AclOptions>>().Value.MaxRetries,
-    TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<AclOptions>>().Value.TimeoutSeconds),
-    sp.GetRequiredService<ILogger<OcrAclAdapter>>()));
+var options = builder.Services.AddHistoricalOcr(builder.Configuration, builder.Environment);
+var g5Enabled = builder.Services.AddG5ConnectorAuthentication(builder.Configuration);
+if (g5Enabled) builder.Services.AddG5Runtime(builder.Configuration);
+var comparisonEnabled = builder.Services.AddG5Comparison(builder.Configuration, g5Enabled);
+var reprocessEnabled = builder.Services.AddG5Reprocess(builder.Configuration, g5Enabled);
+var intakeEnabled = builder.Services.AddG4Intake(builder.Configuration, g5Enabled);
 
 var app = builder.Build();
+app.Services.GetService<IStartupValidator>()?.Validate();
+if (g5Enabled)
+{
+    _ = app.Services.GetRequiredService<PaperlessAcl.Ocr.Infrastructure.G5.G5Connector>();
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+app.MapG5Connector(g5Enabled);
+app.MapG5Comparison(comparisonEnabled);
+app.MapG5Reprocess(reprocessEnabled);
+app.MapG4Intake(intakeEnabled);
 
-app.Logger.LogInformation(
-    "ACL started: Transport={Transport} JobStore={JobStore} ClaimCheck={ClaimCheck}",
-    options.Transport, options.JobStore, options.ClaimCheck);
+if (options is not null)
+    app.Logger.LogInformation(
+        "ACL started: Transport={Transport} JobStore={JobStore} ClaimCheck={ClaimCheck}",
+        options.Transport, options.JobStore, options.ClaimCheck);
+else
+    app.Logger.LogInformation("ACL started with historical adapters and routes excluded.");
 
-if (options.ClaimCheck == "S3")
+if (options?.ClaimCheck == AclBackends.S3ClaimCheck)
 {
     var store = (S3ClaimCheckStore)app.Services.GetRequiredService<IClaimCheckStore>();
     await store.EnsureBucketExistsAsync(options.S3.Region ?? "us-east-1");
 }
 
-app.MapOcrEndpoints();
+app.MapOcrEndpoints(options is not null);
 
 app.Run();
