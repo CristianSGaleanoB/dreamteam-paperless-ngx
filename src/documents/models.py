@@ -168,10 +168,6 @@ class StoragePath(MatchingModel):
 
 
 class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-missing]
-    objects = DocumentManager()
-    deleted_objects = DeletedDocumentManager()
-    global_objects = GlobalDocumentManager()
-
     MAX_STORED_FILENAME_LENGTH: Final[int] = 1024
 
     correspondent = models.ForeignKey(
@@ -353,6 +349,10 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         help_text=_("Optional short label for a document version."),
     )
 
+    objects = DocumentManager()
+    deleted_objects = DeletedDocumentManager()
+    global_objects = GlobalDocumentManager()
+
     class Meta:
         ordering = ("-created",)
         verbose_name = _("document")
@@ -381,6 +381,10 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         if self.title:
             res += f" {self.title}"
         return res
+
+    @document_method
+    def save(self, *args, **kwargs):
+        return super().save(*args, **kwargs)
 
     def get_effective_content(self) -> str | None:
         """
@@ -541,10 +545,6 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
 
         tags_to_add = self.tags.model.objects.filter(id__in=tag_ids)
         self.tags.add(*tags_to_add)
-
-    @document_method
-    def save(self, *args, **kwargs):
-        return super().save(*args, **kwargs)
 
     @document_method
     def hard_delete(self, *args, **kwargs):
