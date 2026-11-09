@@ -1,31 +1,33 @@
-# Tool caches
+# Allow only the inputs used by the source-built Paperless image.
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!src-ui/
+!src-ui/**
+!docker/rootfs/**
+
+# Apply exclusions after the directory allowlist, including nested files.
+**/bin
+# Preserve Paperless runtime scripts copied from rootfs.
+!docker/rootfs/usr/local/bin/**
+**/.git
+**/.gitignore
+**/.env
+**/.env.*
+**/.venv
+**/node_modules
+**/obj
 **/__pycache__
-**/.ruff_cache/
-**/.mypy_cache/
-# Virtual environment & similar
-.venv/
-./src-ui/node_modules
-./src-ui/dist
-# IDE folders
-.idea/
-.vscode/
-./src-ui/.vscode
-# VCS
-.git
-# Test related
 **/.pytest_cache
-**/tests
-**/*.spec.ts
-**/htmlcov
-# Local folders
-./export
-./consume
-./media
-./data
-./docs
-./dist
-./scripts
-./resources
-# Other stuff
-**/*.drawio.png
-.mypy_baseline
+**/.mypy_cache
+**/.ruff_cache
+**/.angular
+**/dist
+**/coverage
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12

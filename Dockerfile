@@ -52,7 +52,7 @@ ARG S6_BUILD_TIME_PKGS="curl \
 
 RUN set -eux \
     && echo "Installing build time packages" \
-      && apt-get update \
+      && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
       && apt-get install --yes --quiet --no-install-recommends ${S6_BUILD_TIME_PKGS} \
     && echo "Determining arch" \
       && S6_ARCH="" \
@@ -160,7 +160,7 @@ ARG RUNTIME_PACKAGES="\
 # These change very infrequently
 RUN set -eux \
   echo "Installing system packages" \
-    && apt-get update \
+    && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get install --yes --quiet --no-install-recommends ${RUNTIME_PACKAGES} \
     && echo "Installing pre-built updates" \
       && curl --fail --silent --no-progress-meter --show-error --location --remote-name-all \
@@ -190,7 +190,7 @@ ARG BUILD_PACKAGES="\
 # hadolint ignore=DL3042
 RUN set -eux \
   && echo "Installing build system packages" \
-    && apt-get update \
+    && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get install --yes --quiet --no-install-recommends ${BUILD_PACKAGES} \
   && echo "Installing Python requirements" \
     && uv export --quiet --no-dev --all-extras --format requirements-txt --output-file requirements.txt \

@@ -28,6 +28,8 @@ from documents.models import DocumentType
 from documents.models import PaperlessTask
 from documents.models import StoragePath
 from documents.models import Tag
+from documents.ocr_coordination import mutation_failed
+from documents.ocr_writer_hooks import bulk_writer
 from documents.permissions import set_permissions_for_objects
 from documents.plugins.helpers import DocumentsStatusManager
 from documents.tasks import bulk_update_documents
@@ -116,6 +118,7 @@ def _resolve_root_and_source_doc(
     )
 
 
+@bulk_writer
 def set_correspondent(
     doc_ids: list[int],
     correspondent: Correspondent,
@@ -139,6 +142,7 @@ def set_correspondent(
     return "OK"
 
 
+@bulk_writer
 def set_storage_path(doc_ids: list[int], storage_path: StoragePath) -> Literal["OK"]:
     if storage_path:
         storage_path = StoragePath.objects.only("pk").get(id=storage_path)
@@ -161,6 +165,7 @@ def set_storage_path(doc_ids: list[int], storage_path: StoragePath) -> Literal["
     return "OK"
 
 
+@bulk_writer
 def set_document_type(doc_ids: list[int], document_type: DocumentType) -> Literal["OK"]:
     if document_type:
         document_type = DocumentType.objects.only("pk").get(id=document_type)
@@ -181,6 +186,7 @@ def set_document_type(doc_ids: list[int], document_type: DocumentType) -> Litera
     return "OK"
 
 
+@bulk_writer
 def add_tag(doc_ids: list[int], tag: int) -> Literal["OK"]:
     tag_obj = Tag.objects.get(pk=tag)
     tags_to_add = [tag_obj, *tag_obj.get_ancestors()]
@@ -210,6 +216,7 @@ def add_tag(doc_ids: list[int], tag: int) -> Literal["OK"]:
     return "OK"
 
 
+@bulk_writer
 def remove_tag(doc_ids: list[int], tag: int) -> Literal["OK"]:
     tag_obj = Tag.objects.get(pk=tag)
     tag_ids = [tag_obj.id, *tag_obj.get_descendants_pks()]
@@ -231,6 +238,7 @@ def remove_tag(doc_ids: list[int], tag: int) -> Literal["OK"]:
     return "OK"
 
 
+@bulk_writer
 def modify_tags(
     doc_ids: list[int],
     add_tags: list[int],
@@ -292,6 +300,7 @@ def modify_tags(
     return "OK"
 
 
+@bulk_writer
 def modify_custom_fields(
     doc_ids: list[int],
     add_custom_fields: list[int] | dict,
@@ -367,6 +376,7 @@ def modify_custom_fields(
 
 
 @shared_task
+@bulk_writer
 def delete(doc_ids: list[int]) -> Literal["OK"]:
     try:
         root_ids = (
@@ -393,6 +403,7 @@ def delete(doc_ids: list[int]) -> Literal["OK"]:
         status_mgr = DocumentsStatusManager()
         status_mgr.send_documents_deleted(delete_ids)
     except Exception as e:
+        mutation_failed()
         if "Data too long for column" in str(e):
             logger.warning(
                 "Detected a possible incompatible database column. See https://docs.paperless-ngx.com/troubleshooting/#convert-uuid-field",
@@ -402,16 +413,38 @@ def delete(doc_ids: list[int]) -> Literal["OK"]:
     return "OK"
 
 
-def reprocess(doc_ids: list[int], *, remote_ocr: bool = False) -> Literal["OK"]:
+def reprocess(
+    doc_ids: list[int],
+    *,
+    remote_ocr: bool = False,
+    user: User | None = None,
+) -> Literal["OK"]:
     """
     Re-run parsing for the given documents.
 
     Consumption workflows do not run here, so ``remote_ocr`` is how the user
     asks for the remote engine when it is not configured to handle everything.
     """
+    from documents.ocr_general import enabled as general_ocr_enabled
+    from documents.ocr_reprocess_connector import admit_reprocess
+
+    general = general_ocr_enabled()
+    application_kwargs = (
+        {} if general else admit_reprocess(doc_ids, user, remote_ocr=remote_ocr)
+    )
     for document_id in doc_ids:
+        if general:
+            application_kwargs = admit_reprocess(
+                [document_id],
+                user,
+                remote_ocr=remote_ocr,
+            )
         update_document_content_maybe_archive_file.apply_async(
-            kwargs={"document_id": document_id, "remote_ocr": remote_ocr},
+            kwargs={
+                "document_id": document_id,
+                "remote_ocr": remote_ocr,
+                **application_kwargs,
+            },
             headers={"trigger_source": PaperlessTask.TriggerSource.MANUAL},
         )
 
@@ -449,6 +482,7 @@ def set_permissions(
     return "OK"
 
 
+@bulk_writer
 def rotate(
     doc_ids: list[int],
     degrees: int,
@@ -514,11 +548,13 @@ def rotate(
                 f"Queued new rotated version for document {pair.root_doc.id} by {degrees} degrees",
             )
         except Exception as e:
+            mutation_failed()
             logger.exception(f"Error rotating document {pair.root_doc.id}: {e}")
 
     return "OK"
 
 
+@bulk_writer
 def merge(
     doc_ids: list[int],
     *,
@@ -561,6 +597,7 @@ def merge(
             if handoff_asn is None and doc.archive_serial_number is not None:
                 handoff_asn = doc.archive_serial_number
         except Exception as e:
+            mutation_failed()
             logger.exception(
                 f"Error merging document {doc.id}, it will not be included in the merge: {e}",
             )
@@ -621,6 +658,7 @@ def merge(
                 link_error=[restore_archive_serial_numbers_task.s(backup)],
             )
         except Exception:
+            mutation_failed()
             restore_archive_serial_numbers(backup)
             raise
     else:
@@ -629,6 +667,7 @@ def merge(
     return "OK"
 
 
+@bulk_writer
 def merge_as_versions(
     doc_ids: list[int],
     *,
@@ -738,6 +777,7 @@ def merge_as_versions(
     return "OK"
 
 
+@bulk_writer
 def split(
     doc_ids: list[int],
     pages: list[list[int]],
@@ -806,17 +846,20 @@ def split(
                         restore_archive_serial_numbers_task.s(backup),
                     ).apply_async()
                 except Exception:
+                    mutation_failed()
                     restore_archive_serial_numbers(backup)
                     raise
             else:
                 group(consume_tasks).delay()
 
     except Exception as e:
+        mutation_failed()
         logger.exception(f"Error splitting document {doc.id}: {e}")
 
     return "OK"
 
 
+@bulk_writer
 def delete_pages(
     doc_ids: list[int],
     pages: list[int],
@@ -865,11 +908,13 @@ def delete_pages(
             f"Queued new version for document {pair.root_doc.id} after deleting pages {pages}",
         )
     except Exception as e:
+        mutation_failed()
         logger.exception(f"Error deleting pages from document {pair.root_doc.id}: {e}")
 
     return "OK"
 
 
+@bulk_writer
 def edit_pdf(
     doc_ids: list[int],
     operations: list[dict[str, int]],
@@ -995,12 +1040,14 @@ def edit_pdf(
                         restore_archive_serial_numbers_task.s(backup),
                     ).apply_async()
                 except Exception:
+                    mutation_failed()
                     restore_archive_serial_numbers(backup)
                     raise
             else:
                 group(consume_tasks).delay()
 
     except Exception as e:
+        mutation_failed()
         logger.exception(f"Error editing document {pair.root_doc.id}: {e}")
         raise ValueError(
             f"An error occurred while editing the document: {e}",
@@ -1009,6 +1056,7 @@ def edit_pdf(
     return "OK"
 
 
+@bulk_writer
 def remove_password(
     doc_ids: list[int],
     password: str,
@@ -1111,6 +1159,7 @@ def remove_password(
                         group(consume_tasks).delay()
 
         except Exception as e:
+            mutation_failed()
             logger.exception(
                 f"Error removing password from document {pair.root_doc.id}: {e}",
             )
