@@ -209,13 +209,23 @@ class ArtifactVolume:
 
     # Staging -----------------------------------------------------------------
 
-    def stage_input(self, request_id: str, content: bytes, *, holder_id: str, maximum_input_bytes: int = MAX_INPUT_BYTES) -> dict:
+    def stage_input(
+        self,
+        request_id: str,
+        content: bytes,
+        *,
+        holder_id: str,
+        maximum_input_bytes: int = MAX_INPUT_BYTES,
+    ) -> dict:
         """Stages immutable processing input under an ACL obligation hold.
 
         Returns the G5 v2 ``input_artifact`` descriptor for ``DocumentReceived``.
         """
         _identity(request_id, _UUID)
-        if type(maximum_input_bytes) is not int or not 1 <= maximum_input_bytes <= 2_147_483_647:
+        if (
+            type(maximum_input_bytes) is not int
+            or not 1 <= maximum_input_bytes <= 2_147_483_647
+        ):
             raise ArtifactError("ARTIFACT_SIZE")
         if not 1 <= len(content) <= maximum_input_bytes:
             raise ArtifactError("ARTIFACT_SIZE")

@@ -16,7 +16,8 @@ class Command(BaseCommand):
         application = OcrApplication.objects.get(pk=options["request_id"])
         try:
             update_document_content_maybe_archive_file(
-                application.selected_pk, ocr_application_id=str(application.pk),
+                application.selected_pk,
+                ocr_application_id=str(application.pk),
             )
         except CoordinationConflict as error:
             raise CommandError(str(error)) from None

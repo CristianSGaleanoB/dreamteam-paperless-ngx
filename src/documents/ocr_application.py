@@ -8,6 +8,7 @@ from pathlib import Path
 
 from django.conf import settings
 
+from documents import ocr_general
 from documents.ocr_application_waiters import close_continuation
 from documents.ocr_application_waiters import own_continuation
 from documents.ocr_backend import event
@@ -22,7 +23,6 @@ from documents.ocr_coordination import mutation_scope
 from documents.ocr_coordination import process_identity
 from documents.ocr_coordination import source_digest
 from documents.ocr_coordination_models import OcrApplication
-from documents import ocr_general
 
 _application = ContextVar("ocr_application", default=None)
 
@@ -47,19 +47,35 @@ def stage_materialized_result(
         raise CoordinationConflict("I7_RESULT_BINDING")
     text = result["text"]
     general = ocr_general.is_general(application.attempt)
-    archive = ocr_general.checked_result(
-        application.attempt, result, input_digest=application.source_sha256, generation=application.generation,
-        maximum_text_bytes=maximum_text_bytes, maximum_pdf_bytes=maximum_pdf_bytes,
-    ) if general else base64.b64decode(result["working_archive"], validate=True)
+    archive = (
+        ocr_general.checked_result(
+            application.attempt,
+            result,
+            input_digest=application.source_sha256,
+            generation=application.generation,
+            maximum_text_bytes=maximum_text_bytes,
+            maximum_pdf_bytes=maximum_pdf_bytes,
+        )
+        if general
+        else base64.b64decode(result["working_archive"], validate=True)
+    )
     if (
         not isinstance(text, str)
         or "\0" in text
         or len(text.encode()) > maximum_text_bytes
-        or archive is not None and (not 1 <= len(archive) <= maximum_pdf_bytes or not archive.startswith(b"%PDF-"))
+        or (
+            archive is not None
+            and (
+                not 1 <= len(archive) <= maximum_pdf_bytes
+                or not archive.startswith(b"%PDF-")
+            )
+        )
     ):
         raise CoordinationConflict("I7_MATERIALIZATION_LIMITS")
     content_digest = hashlib.sha256(text.encode()).hexdigest()
-    archive_digest = hashlib.sha256(archive).hexdigest() if archive is not None else None
+    archive_digest = (
+        hashlib.sha256(archive).hexdigest() if archive is not None else None
+    )
     if application.state == "ready":
         evidence = application.evidence
         if (
@@ -99,7 +115,14 @@ def stage_materialized_result(
             "archive_path": str(archive_path) if archive is not None else None,
             "archive_digest": archive_digest,
             "archive_bytes": len(archive) if archive is not None else None,
-            **({"archive_present": archive is not None, "archive_intent": ocr_general.archive_intent(application.attempt)} if general else {}),
+            **(
+                {
+                    "archive_present": archive is not None,
+                    "archive_intent": ocr_general.archive_intent(application.attempt),
+                }
+                if general
+                else {}
+            ),
         },
     )
     return load_materialization(OcrApplication.objects.get(pk=request_id))
@@ -113,7 +136,8 @@ def load_materialization(application):
             or evidence.get("archive_digest") is not None
             or evidence.get("archive_bytes") is not None
             or evidence.get("archive_intent") is not False
-            or hashlib.sha256(evidence["text"].encode()).hexdigest() != evidence["text_digest"]
+            or hashlib.sha256(evidence["text"].encode()).hexdigest()
+            != evidence["text_digest"]
         ):
             raise CoordinationConflict("I7_MATERIALIZATION_INTEGRITY")
         return evidence
@@ -138,17 +162,25 @@ class MaterializedParser:
         self.evidence = evidence
 
     def parse(self, document_path, mime_type, *, produce_archive):
-        if mime_type != "application/pdf" or produce_archive != self.evidence.get("archive_intent", True):
+        if mime_type != "application/pdf" or produce_archive != self.evidence.get(
+            "archive_intent", True
+        ):
             raise CoordinationConflict("I7_ARCHIVE_COHORT_REQUIRED")
 
     def get_text(self):
         return self.evidence["text"]
 
     def get_archive_path(self):
-        return Path(self.evidence["archive_path"]) if self.evidence.get("archive_present", True) else None
+        return (
+            Path(self.evidence["archive_path"])
+            if self.evidence.get("archive_present", True)
+            else None
+        )
 
     def get_thumbnail(self, document_path, mime_type):
-        return self.borrowed.get_thumbnail(self.get_archive_path() or document_path, mime_type)
+        return self.borrowed.get_thumbnail(
+            self.get_archive_path() or document_path, mime_type
+        )
 
 
 def parser_for_reprocess(document, parser):
@@ -300,8 +332,14 @@ def reprocess_succeeded(document):
         scope.completion_evidence = {
             "continuation_finished": True,
             "content_digest": hashlib.sha256(document.content.encode()).hexdigest(),
-            "archive_digest": source_digest(document.archive_path) if document.archive_filename else None,
-            **({"archive_state": ocr_general.archive_state(document)} if ocr_general.is_general(application.attempt) else {}),
+            "archive_digest": source_digest(document.archive_path)
+            if document.archive_filename
+            else None,
+            **(
+                {"archive_state": ocr_general.archive_state(document)}
+                if ocr_general.is_general(application.attempt)
+                else {}
+            ),
             "archive_filename": document.archive_filename,
             "thumbnail_digest": source_digest(document.thumbnail_path),
             "process": process_identity(),

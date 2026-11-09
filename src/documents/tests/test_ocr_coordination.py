@@ -153,7 +153,10 @@ def test_ready_and_claim_reuse_durable_receipt_once(operation):
     completion = {"continuation_finished": True, "parser_cleanup_finished": True}
     store.application_checkpoint(application.pk, token, "effects_started")
     store.application_checkpoint(
-        application.pk, token, "continuation_complete", completion,
+        application.pk,
+        token,
+        "continuation_complete",
+        completion,
     )
     store.applied(application.pk, token, completion)
     with pytest.raises(CoordinationConflict):

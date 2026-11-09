@@ -130,7 +130,9 @@ def test_ack_failure_replay_reuses_durable_receipt(options):
     ],
 )
 def test_invalid_outcomes_commit_payload_free_quarantine_before_dlq_and_ack(
-    options, kind, reason,
+    options,
+    kind,
+    reason,
 ):
     store = DeliveryStore(CATALOG)
     store.register(json.dumps(REQUEST), route_revision="i5-test")

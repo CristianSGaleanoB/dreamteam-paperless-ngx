@@ -87,7 +87,13 @@ def verify_canonical_archive(document, evidence):
 
 
 def checked_result(
-    attempt, result, *, input_digest, generation, maximum_text_bytes, maximum_pdf_bytes,
+    attempt,
+    result,
+    *,
+    input_digest,
+    generation,
+    maximum_text_bytes,
+    maximum_pdf_bytes,
 ):
     try:
         receipt = OcrDeliveryReceipt.objects.get(
@@ -133,10 +139,10 @@ def checked_result(
         if text_reference["representation"] == "inline":
             text_valid = text_reference["value"] == text
         else:
-            text_valid = (
-                text_reference["artifact"]["digest"]
-                == hashlib.sha256(text.encode()).hexdigest()
-                and text_reference["artifact"]["byte_length"] == len(text.encode())
+            text_valid = text_reference["artifact"]["digest"] == hashlib.sha256(
+                text.encode()
+            ).hexdigest() and text_reference["artifact"]["byte_length"] == len(
+                text.encode()
             )
         present = payload["archive"]["present"]
         if (

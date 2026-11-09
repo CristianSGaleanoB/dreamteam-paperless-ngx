@@ -1,9 +1,11 @@
 import base64
 import hashlib
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from documents import ocr_general
 from documents.ocr_application_recovery import _reference
 from documents.ocr_application_waiters import proven_stopped
 from documents.ocr_coordination import MAXIMUM_GENERATION
@@ -16,8 +18,6 @@ from documents.ocr_delivery_models import OcrDeliveryReceipt
 from documents.ocr_intake import COMPLETION_PROTOCOL
 from documents.ocr_intake import connector
 from documents.ocr_intake import require_default_database
-from documents import ocr_general
-from django.conf import settings
 
 
 def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
@@ -69,11 +69,18 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
             raise CoordinationConflict("I8_RECOVERY_COMPLETION_PROOF_REQUIRED")
     result = connector().materialize(row.request_id)
     general = ocr_general.is_general(row.attempt)
-    archive = ocr_general.checked_result(
-        row.attempt, result, input_digest=row.input_sha256, generation=row.generation,
-        maximum_text_bytes=settings.OCR_I7_MAXIMUM_TEXT_BYTES,
-        maximum_pdf_bytes=settings.OCR_I7_MAXIMUM_PDF_BYTES,
-    ) if general else base64.b64decode(result["working_archive"], validate=True)
+    archive = (
+        ocr_general.checked_result(
+            row.attempt,
+            result,
+            input_digest=row.input_sha256,
+            generation=row.generation,
+            maximum_text_bytes=settings.OCR_I7_MAXIMUM_TEXT_BYTES,
+            maximum_pdf_bytes=settings.OCR_I7_MAXIMUM_PDF_BYTES,
+        )
+        if general
+        else base64.b64decode(result["working_archive"], validate=True)
+    )
     with transaction.atomic():
         target = store._targets([row.canonical_pk])[0]
         row = OcrIntake.objects.select_for_update().get(pk=intake_id)
@@ -106,10 +113,16 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
             or result["input_digest"] != row.input_sha256
             or hashlib.sha256(document.content.encode()).hexdigest()
             != completion["text_digest"]
-            or (hashlib.sha256(archive).hexdigest() if archive is not None else None) != completion["archive_digest"]
+            or (hashlib.sha256(archive).hexdigest() if archive is not None else None)
+            != completion["archive_digest"]
             or source_digest(document.source_path) != row.input_sha256
             or not ocr_general.verify_canonical_archive(document, row.evidence)
-            or (source_digest(document.archive_path) if document.archive_filename else None) != completion["archive_digest"]
+            or (
+                source_digest(document.archive_path)
+                if document.archive_filename
+                else None
+            )
+            != completion["archive_digest"]
             or source_digest(document.thumbnail_path) != completion["thumbnail_digest"]
         ):
             raise CoordinationConflict("I8_RECOVERY_EVIDENCE_CHANGED")

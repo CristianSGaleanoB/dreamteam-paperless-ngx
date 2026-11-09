@@ -6,6 +6,7 @@ from uuid import uuid4
 from django.db import transaction
 from django.utils import timezone
 
+from documents import ocr_general
 from documents.ocr_application_waiters import proven_stopped
 from documents.ocr_coordination import APPLICATION_PROTOCOL
 from documents.ocr_coordination import MAXIMUM_GENERATION
@@ -18,7 +19,6 @@ from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_coordination_models import OcrMutation
 from documents.ocr_delivery_models import OcrDeliveryAttempt
 from documents.ocr_delivery_models import OcrDeliveryReceipt
-from documents import ocr_general
 
 
 def _reference(reference):
@@ -113,13 +113,23 @@ def _verify_complete(store, application, mutation):
         != evidence.get("content_digest")
         or evidence.get("content_digest") != application.evidence.get("text_digest")
         or document.archive_filename != evidence.get("archive_filename")
-        or application.evidence.get("archive_present", True) and (document.archive_path.stat().st_size
-        != application.evidence.get("archive_bytes")
-        or document.archive_checksum != evidence.get("archive_digest")
-        or evidence.get("archive_digest") != application.evidence.get("archive_digest")
-        or source_digest(document.archive_path) != evidence.get("archive_digest"))
+        or (
+            application.evidence.get("archive_present", True)
+            and (
+                document.archive_path.stat().st_size
+                != application.evidence.get("archive_bytes")
+                or document.archive_checksum != evidence.get("archive_digest")
+                or evidence.get("archive_digest")
+                != application.evidence.get("archive_digest")
+                or source_digest(document.archive_path)
+                != evidence.get("archive_digest")
+            )
+        )
         or not ocr_general.verify_canonical_archive(document, application.evidence)
-        or ocr_general.is_general(application.attempt) and ocr_general.archive_state(document) != evidence.get("archive_state")
+        or (
+            ocr_general.is_general(application.attempt)
+            and ocr_general.archive_state(document) != evidence.get("archive_state")
+        )
         or source_digest(document.thumbnail_path) != evidence.get("thumbnail_digest")
     ):
         raise CoordinationConflict("G1_RECOVERY_COMPLETION_MISMATCH")

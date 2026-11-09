@@ -70,7 +70,8 @@ def trust(tmp_path):
     raw = json.dumps({"registry_version": 1, "keys": entries}).encode()
     (tmp_path / "registry.json").write_bytes(raw)
     registry = KeyRegistry.load(
-        tmp_path / "registry.json", hashlib.sha256(raw).hexdigest(),
+        tmp_path / "registry.json",
+        hashlib.sha256(raw).hexdigest(),
     )
     return registry, paths, hashlib.sha256(raw).hexdigest()
 
@@ -196,7 +197,9 @@ def test_signed_outcome_becomes_the_terminal_receipt(trust, options):
     registry, paths, _ = trust
     body = json.dumps(COMPLETED)
     streams = consume(
-        registry, options, [OutcomeDelivery("1-0", body, 1, sign_outcome(paths, body))],
+        registry,
+        options,
+        [OutcomeDelivery("1-0", body, 1, sign_outcome(paths, body))],
     )
     receipt = OcrDeliveryReceipt.objects.get()
     assert (receipt.disposition, streams.quarantined, streams.acked) == (
@@ -261,7 +264,8 @@ def test_valid_signature_cannot_bypass_stale_generation(trust, options):
     registry, paths, _ = trust
     store = DeliveryStore(CATALOG)
     store.register(
-        json.dumps({**REQUEST, "attempt_generation": 2}), route_revision="synthetic-1",
+        json.dumps({**REQUEST, "attempt_generation": 2}),
+        route_revision="synthetic-1",
     )
     body = json.dumps(COMPLETED)
     streams = FakeStreams([OutcomeDelivery("1-0", body, 1, sign_outcome(paths, body))])

@@ -6,7 +6,6 @@ from unittest.mock import patch
 import pytest
 from django.contrib.auth.models import User
 from django.test import override_settings
-from paperless.config import OcrConfig
 from rest_framework.test import APIRequestFactory
 from rest_framework.test import force_authenticate
 
@@ -24,6 +23,7 @@ from documents.ocr_reprocess_connector import admit_reprocess
 from documents.tests.test_ocr_coordination import operation
 from documents.tests.test_ocr_coordination import register
 from documents.views import ReprocessDocumentsView
+from paperless.config import OcrConfig
 
 __all__ = ["operation"]
 

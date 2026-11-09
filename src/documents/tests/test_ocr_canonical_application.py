@@ -10,8 +10,6 @@ from django.contrib.auth.models import Permission
 from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
-from paperless.config import OcrConfig
-from paperless.parsers.tesseract import RasterisedDocumentParser
 
 from documents import tasks
 from documents.models import Document
@@ -30,6 +28,8 @@ from documents.search._backend import TantivyBackend
 from documents.tests.test_ocr_delivery import CATALOG
 from documents.tests.test_ocr_g5_connector import candidate
 from documents.tests.test_ocr_remote_reprocess import continuation
+from paperless.config import OcrConfig
+from paperless.parsers.tesseract import RasterisedDocumentParser
 
 __all__ = ["continuation", "scoped_application"]
 

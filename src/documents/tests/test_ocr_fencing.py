@@ -24,7 +24,10 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 @pytest.mark.parametrize("writer", ["index", "remove"])
 def test_background_index_lock_failure_keeps_original_celery_retry_usable(
-    operation, monkeypatch, writer, tmp_path,
+    operation,
+    monkeypatch,
+    writer,
+    tmp_path,
 ):
     import filelock
     from celery.exceptions import Retry
@@ -68,7 +71,8 @@ def test_background_index_lock_failure_keeps_original_celery_retry_usable(
 
 
 def test_background_index_lock_failure_never_releases_a_borrowed_parent_owner(
-    operation, monkeypatch,
+    operation,
+    monkeypatch,
 ):
     from celery.exceptions import Retry
 
@@ -91,7 +95,9 @@ def test_background_index_lock_failure_never_releases_a_borrowed_parent_owner(
 
 
 def test_background_index_uncertain_commit_retains_recovery_owner(
-    operation, monkeypatch, tmp_path,
+    operation,
+    monkeypatch,
+    tmp_path,
 ):
     from documents.search._backend import WriteBatch
 

@@ -66,7 +66,9 @@ def test_socket_budget_shrinks_across_io_and_stops_at_deadline(monkeypatch):
     [(0, 0), (0.5, 0.5), (None, 2), (7, 2)],
 )
 def test_deadline_caps_but_never_extends_caller_socket_timeout(
-    monkeypatch, caller_timeout, effective,
+    monkeypatch,
+    caller_timeout,
+    effective,
 ):
     # redis-py probes pooled connections with a non-blocking read (timeout 0);
     # replacing it with the remaining deadline would block that probe.
@@ -97,7 +99,8 @@ def test_malformed_stream_fields_are_never_reinterpreted(options, monkeypatch, f
 
 
 def test_empty_claim_reads_group_from_beginning_and_keeps_claim_cursor(
-    options, monkeypatch,
+    options,
+    monkeypatch,
 ):
     streams = ValkeyTransport(options)
     client = fake_client(monkeypatch, streams)
@@ -117,7 +120,8 @@ def test_quarantine_capacity_leaves_original_pending(options, monkeypatch):
     client.xlen.return_value = options.maximum_stream_entries
     with pytest.raises(RuntimeError, match="BRIDGE_CAPACITY"):
         streams.quarantine(
-            OutcomeDelivery("1-0", "secret test body", 3), "MALFORMED_JSON",
+            OutcomeDelivery("1-0", "secret test body", 3),
+            "MALFORMED_JSON",
         )
     client.xadd.assert_not_called()
     client.xack.assert_not_called()
@@ -127,7 +131,8 @@ def test_disabled_command_never_constructs_transport(monkeypatch):
     monkeypatch.delenv("PAPERLESS_OCR_BRIDGE_ENABLED", raising=False)
     transport = Mock(side_effect=AssertionError("Disabled bridge must not connect"))
     monkeypatch.setattr(
-        "documents.management.commands.ocr_event_bridge.ValkeyTransport", transport,
+        "documents.management.commands.ocr_event_bridge.ValkeyTransport",
+        transport,
     )
     call_command("ocr_event_bridge", once=True)
     transport.assert_not_called()

@@ -20,6 +20,7 @@ from django.db import router
 from django.db import transaction
 from django.utils import timezone
 
+from documents import ocr_general
 from documents.ocr_application import MaterializedParser
 from documents.ocr_application import load_materialization
 from documents.ocr_artifacts import ArtifactVolume
@@ -48,7 +49,6 @@ from documents.ocr_g5_connector import _digest
 from documents.ocr_g5_connector import _json
 from documents.ocr_g5_connector import configured_connector
 from documents.ocr_reprocess_connector import eligible_options
-from documents import ocr_general
 
 _intake = ContextVar("ocr_intake", default=None)
 COMPLETION_PROTOCOL = "i8-upload-completion/1"
@@ -101,7 +101,9 @@ def allocate(task_id, input_doc, overrides):
         and input_doc.mailrule_id is None
     )
     if existing is None and (
-        not enabled() or (not ocr_general.enabled() and task_id not in settings.OCR_I8_TASK_IDS) or not channel_eligible
+        not enabled()
+        or (not ocr_general.enabled() and task_id not in settings.OCR_I8_TASK_IDS)
+        or not channel_eligible
     ):
         return None
     if not channel_eligible:
@@ -113,7 +115,11 @@ def allocate(task_id, input_doc, overrides):
     path = input_doc.original_file
     if path.is_file():
         digest = source_digest(path)
-        if existing is None and not ocr_general.enabled() and digest not in settings.OCR_I8_SYNTHETIC_INPUT_SHA256S:
+        if (
+            existing is None
+            and not ocr_general.enabled()
+            and digest not in settings.OCR_I8_SYNTHETIC_INPUT_SHA256S
+        ):
             if existing is not None:
                 raise CoordinationConflict("I8_INGRESS_CONFLICT")
             return None
@@ -312,7 +318,9 @@ def register(intake, content, *, snapshot=None):
                 "attempt_generation": intake.generation,
                 "purpose": "authoritative",
             },
-            "snapshot": snapshot if general else Path(settings.OCR_I8_SNAPSHOT_FILE).read_text(),
+            "snapshot": snapshot
+            if general
+            else Path(settings.OCR_I8_SNAPSHOT_FILE).read_text(),
             "input": descriptor,
             "deadline_seconds": settings.OCR_I7_EXECUTION_DEADLINE_SECONDS,
             "admission_expires_at": (
@@ -360,11 +368,18 @@ def materialize(intake):
         if confirmed or transport.receive(intake.request_id) == "acknowledged":
             result = transport.materialize(intake.request_id)
             general = ocr_general.is_general(intake.attempt)
-            archive = ocr_general.checked_result(
-                intake.attempt, result, input_digest=intake.input_sha256, generation=intake.generation,
-                maximum_text_bytes=settings.OCR_I7_MAXIMUM_TEXT_BYTES,
-                maximum_pdf_bytes=settings.OCR_I7_MAXIMUM_PDF_BYTES,
-            ) if general else base64.b64decode(result["working_archive"], validate=True)
+            archive = (
+                ocr_general.checked_result(
+                    intake.attempt,
+                    result,
+                    input_digest=intake.input_sha256,
+                    generation=intake.generation,
+                    maximum_text_bytes=settings.OCR_I7_MAXIMUM_TEXT_BYTES,
+                    maximum_pdf_bytes=settings.OCR_I7_MAXIMUM_PDF_BYTES,
+                )
+                if general
+                else base64.b64decode(result["working_archive"], validate=True)
+            )
             text = result["text"]
             receipt = OcrDeliveryReceipt.objects.get(
                 attempt_id=intake.request_id,
@@ -379,9 +394,12 @@ def materialize(intake):
                 or not isinstance(text, str)
                 or "\0" in text
                 or len(text.encode()) > settings.OCR_I7_MAXIMUM_TEXT_BYTES
-                or archive is not None and (
-                    not 1 <= len(archive) <= settings.OCR_I7_MAXIMUM_PDF_BYTES
-                    or not archive.startswith(b"%PDF-")
+                or (
+                    archive is not None
+                    and (
+                        not 1 <= len(archive) <= settings.OCR_I7_MAXIMUM_PDF_BYTES
+                        or not archive.startswith(b"%PDF-")
+                    )
                 )
             ):
                 raise CoordinationConflict("I8_RESULT_BINDING")
@@ -404,9 +422,20 @@ def materialize(intake):
                     "text": text,
                     "text_digest": hashlib.sha256(text.encode()).hexdigest(),
                     "archive_path": str(path) if archive is not None else None,
-                    "archive_digest": hashlib.sha256(archive).hexdigest() if archive is not None else None,
+                    "archive_digest": hashlib.sha256(archive).hexdigest()
+                    if archive is not None
+                    else None,
                     "archive_bytes": len(archive) if archive is not None else None,
-                    **({"archive_present": archive is not None, "archive_intent": ocr_general.archive_intent(intake.attempt)} if general else {}),
+                    **(
+                        {
+                            "archive_present": archive is not None,
+                            "archive_intent": ocr_general.archive_intent(
+                                intake.attempt
+                            ),
+                        }
+                        if general
+                        else {}
+                    ),
                     "receipt_id": receipt.pk,
                     "receipt_digest": receipt.body_digest,
                     "options_digest": result["options_digest"],
@@ -438,7 +467,8 @@ def is_supported_intake(consumer, parser, produce_archive, intake):
         or consumer.metadata.owner_id != intake.initiator_pk
         or consumer.metadata.remote_ocr
         or source_digest(consumer.working_copy) != intake.input_sha256
-        or consumer.working_copy.stat().st_size > (settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES if general else 10485760)
+        or consumer.working_copy.stat().st_size
+        > (settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES if general else 10485760)
     )
 
 
@@ -487,8 +517,18 @@ def parser_for_intake(consumer, parser, produce_archive):
             return parser
         from paperless.config import OcrConfig
 
-        snapshot = ocr_general.options_snapshot(OcrConfig(), produce_archive) if intake.evidence.get("general_ocr") else None
-        content = ocr_general.read_input(consumer.working_copy, settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES) if intake.evidence.get("general_ocr") else consumer.working_copy.read_bytes()
+        snapshot = (
+            ocr_general.options_snapshot(OcrConfig(), produce_archive)
+            if intake.evidence.get("general_ocr")
+            else None
+        )
+        content = (
+            ocr_general.read_input(
+                consumer.working_copy, settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES
+            )
+            if intake.evidence.get("general_ocr")
+            else consumer.working_copy.read_bytes()
+        )
         intake = register(intake, content, snapshot=snapshot)
         selected("remote", "i8-g4-upload", "eligible", attempt=intake.attempt)
         event(
@@ -501,7 +541,10 @@ def parser_for_intake(consumer, parser, produce_archive):
     if intake.state != "ready":
         intake = materialize(intake)
     load_materialization(intake)
-    if intake.evidence.get("general_ocr") and produce_archive != intake.evidence["archive_intent"]:
+    if (
+        intake.evidence.get("general_ocr")
+        and produce_archive != intake.evidence["archive_intent"]
+    ):
         raise CoordinationConflict("GENERAL_ARCHIVE_POLICY_CHANGED")
     with transaction.atomic():
         intake = OcrIntake.objects.select_for_update().get(pk=intake.pk)
@@ -595,7 +638,10 @@ def complete(intake, result):
         or not ocr_general.verify_canonical_archive(document, evidence)
         or not document.thumbnail_path.is_file()
         or (not evidence.get("general_ocr") and document.page_count != 1)
-        or (evidence.get("general_ocr") and (document.page_count is None or document.page_count < 1))
+        or (
+            evidence.get("general_ocr")
+            and (document.page_count is None or document.page_count < 1)
+        )
     ):
         raise CoordinationConflict("I8_CANONICAL_VERIFICATION")
     completion = {
@@ -604,7 +650,9 @@ def complete(intake, result):
         "canonical_pk": document.pk,
         "text_digest": hashlib.sha256(document.content.encode()).hexdigest(),
         "source_digest": source_digest(document.source_path),
-        "archive_digest": source_digest(document.archive_path) if document.archive_filename else None,
+        "archive_digest": source_digest(document.archive_path)
+        if document.archive_filename
+        else None,
         **({"page_count": document.page_count} if evidence.get("general_ocr") else {}),
         "thumbnail_digest": source_digest(document.thumbnail_path),
         "continuation_complete": True,

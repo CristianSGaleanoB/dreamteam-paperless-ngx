@@ -452,5 +452,7 @@ class TrustSettings:
     def verifier(self) -> EventVerifier:
         registry = KeyRegistry.load(self.registry_path, self.registry_sha256)
         return EventVerifier(
-            registry, environment=self.environment, consumer=ACL_PRINCIPAL,
+            registry,
+            environment=self.environment,
+            consumer=ACL_PRINCIPAL,
         )

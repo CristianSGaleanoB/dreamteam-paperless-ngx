@@ -10,8 +10,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from paperless.config import OcrConfig
 
+from documents import ocr_general
 from documents.ocr_application_receipts import G5ApplicationStore
 from documents.ocr_artifacts import ArtifactVolume
 from documents.ocr_backend import RemoteUnavailableBeforeAdmission
@@ -28,7 +28,7 @@ from documents.ocr_delivery import DeliveryConflict
 from documents.ocr_delivery_models import OcrDeliveryReceipt
 from documents.ocr_g5_connector import G5DjangoConnector
 from documents.ocr_g5_connector import configured_connector
-from documents import ocr_general
+from paperless.config import OcrConfig
 
 SCOPED_OPTIONS_ROUTE = "i7-reprocess-scoped-v2"
 SCOPED_OPTIONS_PROTOCOL = "i7-scoped-options/1"
@@ -54,9 +54,8 @@ def eligible_options():
 
 
 def _scoped_options_evidence(document, snapshot, snapshot_sha256, source_sha256):
-    from paperless.parsers.tesseract import RasterisedDocumentParser
-
     from documents.consumer import should_produce_archive
+    from paperless.parsers.tesseract import RasterisedDocumentParser
 
     if (
         not isinstance(snapshot, str)
@@ -91,11 +90,18 @@ def validate_reprocess_options(application):
 
         document = CoordinationStore()._document(application.selected_pk)
         with RasterisedDocumentParser() as parser:
-            expected = should_produce_archive(parser, document.mime_type, document.source_path)
+            expected = should_produce_archive(
+                parser, document.mime_type, document.source_path
+            )
         if expected != ocr_general.archive_intent(attempt) or (
-            not expected and not ocr_general.verify_canonical_archive(document, {**evidence, "archive_present": False})
+            not expected
+            and not ocr_general.verify_canonical_archive(
+                document, {**evidence, "archive_present": False}
+            )
         ):
-            CoordinationStore().reject_before_claim(application.pk, reason="GENERAL_ARCHIVE_POLICY_CHANGED")
+            CoordinationStore().reject_before_claim(
+                application.pk, reason="GENERAL_ARCHIVE_POLICY_CHANGED"
+            )
             raise CoordinationConflict("GENERAL_ARCHIVE_POLICY_CHANGED")
         return
     if (
@@ -186,10 +192,14 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
         maximum = settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES if general else 10485760
         if general and document.source_path.stat().st_size > maximum:
             raise CoordinationConflict("OCR_INPUT_BUDGET")
-        content = ocr_general.read_input(document.source_path, maximum) if general else document.source_path.read_bytes()
-        if (
-            len(content) > maximum
-            or not general and hashlib.sha256(content).hexdigest()
+        content = (
+            ocr_general.read_input(document.source_path, maximum)
+            if general
+            else document.source_path.read_bytes()
+        )
+        if len(content) > maximum or (
+            not general
+            and hashlib.sha256(content).hexdigest()
             not in settings.OCR_I7_SYNTHETIC_INPUT_SHA256S
         ):
             store.finish_mutation(
@@ -225,7 +235,10 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
 
             with RasterisedDocumentParser() as parser:
                 snapshot = ocr_general.options_snapshot(
-                    OcrConfig(), should_produce_archive(parser, document.mime_type, document.source_path),
+                    OcrConfig(),
+                    should_produce_archive(
+                        parser, document.mime_type, document.source_path
+                    ),
                 )
         try:
             check_remote_available(application_connector)
@@ -268,11 +281,19 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
             intent,
             user_id=user.pk,
             origin_reference=request_id,
-            route_revision=ocr_general.REPROCESS_ROUTE if general else SCOPED_OPTIONS_ROUTE if scoped else "i7-reprocess-v2",
+            route_revision=ocr_general.REPROCESS_ROUTE
+            if general
+            else SCOPED_OPTIONS_ROUTE
+            if scoped
+            else "i7-reprocess-v2",
             snapshot_token=token,
             admission_evidence={
                 "runtime_admission": "general-pdf/1" if general else "g5-force-eng/1",
-                **({"retained_archive": ocr_general.archive_state(document)} if general else {}),
+                **(
+                    {"retained_archive": ocr_general.archive_state(document)}
+                    if general
+                    else {}
+                ),
                 **({"options_scope": scope} if scoped and not general else {}),
             },
         )
