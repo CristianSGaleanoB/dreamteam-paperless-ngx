@@ -140,9 +140,9 @@ def checked_result(
             text_valid = text_reference["value"] == text
         else:
             text_valid = text_reference["artifact"]["digest"] == hashlib.sha256(
-                text.encode()
+                text.encode(),
             ).hexdigest() and text_reference["artifact"]["byte_length"] == len(
-                text.encode()
+                text.encode(),
             )
         present = payload["archive"]["present"]
         if (

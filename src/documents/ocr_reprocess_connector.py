@@ -91,16 +91,16 @@ def validate_reprocess_options(application):
         document = CoordinationStore()._document(application.selected_pk)
         with RasterisedDocumentParser() as parser:
             expected = should_produce_archive(
-                parser, document.mime_type, document.source_path
+                parser, document.mime_type, document.source_path,
             )
         if expected != ocr_general.archive_intent(attempt) or (
             not expected
             and not ocr_general.verify_canonical_archive(
-                document, {**evidence, "archive_present": False}
+                document, {**evidence, "archive_present": False},
             )
         ):
             CoordinationStore().reject_before_claim(
-                application.pk, reason="GENERAL_ARCHIVE_POLICY_CHANGED"
+                application.pk, reason="GENERAL_ARCHIVE_POLICY_CHANGED",
             )
             raise CoordinationConflict("GENERAL_ARCHIVE_POLICY_CHANGED")
         return
@@ -237,7 +237,7 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
                 snapshot = ocr_general.options_snapshot(
                     OcrConfig(),
                     should_produce_archive(
-                        parser, document.mime_type, document.source_path
+                        parser, document.mime_type, document.source_path,
                     ),
                 )
         try:

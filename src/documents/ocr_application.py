@@ -163,7 +163,7 @@ class MaterializedParser:
 
     def parse(self, document_path, mime_type, *, produce_archive):
         if mime_type != "application/pdf" or produce_archive != self.evidence.get(
-            "archive_intent", True
+            "archive_intent", True,
         ):
             raise CoordinationConflict("I7_ARCHIVE_COHORT_REQUIRED")
 
@@ -179,7 +179,7 @@ class MaterializedParser:
 
     def get_thumbnail(self, document_path, mime_type):
         return self.borrowed.get_thumbnail(
-            self.get_archive_path() or document_path, mime_type
+            self.get_archive_path() or document_path, mime_type,
         )
 
 
