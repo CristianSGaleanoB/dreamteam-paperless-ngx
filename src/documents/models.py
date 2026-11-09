@@ -26,8 +26,20 @@ from django.db.models.functions import Length
 from django.db.models.functions import Substr
 from django_softdelete.models import SoftDeleteModel
 
+from documents import ocr_coordination_models
+from documents import ocr_delivery_models
 from documents.data_models import DocumentSource
+from documents.ocr_writer_hooks import DeletedDocumentManager
+from documents.ocr_writer_hooks import DocumentManager
+from documents.ocr_writer_hooks import GlobalDocumentManager
+from documents.ocr_writer_hooks import document_method
 from documents.parsers import get_default_file_extension
+
+OcrDeliveryAttempt = ocr_delivery_models.OcrDeliveryAttempt
+OcrDeliveryReceipt = ocr_delivery_models.OcrDeliveryReceipt
+OcrMutationTarget = ocr_coordination_models.OcrMutationTarget
+OcrMutation = ocr_coordination_models.OcrMutation
+OcrApplication = ocr_coordination_models.OcrApplication
 
 
 class ModelWithOwner(models.Model):
@@ -156,6 +168,10 @@ class StoragePath(MatchingModel):
 
 
 class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-missing]
+    objects = DocumentManager()
+    deleted_objects = DeletedDocumentManager()
+    global_objects = GlobalDocumentManager()
+
     MAX_STORED_FILENAME_LENGTH: Final[int] = 1024
 
     correspondent = models.ForeignKey(
@@ -526,6 +542,19 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         tags_to_add = self.tags.model.objects.filter(id__in=tag_ids)
         self.tags.add(*tags_to_add)
 
+    @document_method
+    def save(self, *args, **kwargs):
+        return super().save(*args, **kwargs)
+
+    @document_method
+    def hard_delete(self, *args, **kwargs):
+        return super().hard_delete(*args, **kwargs)
+
+    @document_method
+    def restore(self, *args, **kwargs):
+        return super().restore(*args, **kwargs)
+
+    @document_method
     def delete(
         self,
         *args,
