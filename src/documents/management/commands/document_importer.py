@@ -45,6 +45,7 @@ from documents.models import DocumentType
 from documents.models import Note
 from documents.models import ShareLinkBundle
 from documents.models import Tag
+from documents.ocr_writer_hooks import maintenance_guard
 from documents.settings import EXPORTER_ARCHIVE_NAME
 from documents.settings import EXPORTER_CRYPTO_SETTINGS_NAME
 from documents.settings import EXPORTER_FILE_NAME
@@ -447,6 +448,7 @@ class Command(CryptMixin, PaperlessCommand):
         ContentType.objects.clear_cache()
         clear_ct_cache()
 
+    @maintenance_guard
     def handle(self, *args, **options) -> None:
         logging.getLogger().handlers[0].level = logging.ERROR
 

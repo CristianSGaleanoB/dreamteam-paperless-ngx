@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\PaperlessAcl.Abstractions\PaperlessAcl.Abstractions.csproj" />
+    <ProjectReference Include="..\PaperlessAcl.Contracts\PaperlessAcl.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

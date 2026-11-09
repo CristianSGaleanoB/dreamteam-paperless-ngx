@@ -694,6 +694,9 @@ class TantivyBackend:
             with self.batch_update(lock_timeout=_LOCK_TIMEOUT_SECONDS) as batch:
                 batch.add_or_update(document)
         except SearchIndexLockError:
+            from documents.ocr_coordination import mutation_failed
+
+            mutation_failed()
             logger.error(
                 "Search index lock exhausted for document %d after %d attempts; "
                 "scheduling deferred index write",

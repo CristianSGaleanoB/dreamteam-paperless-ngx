@@ -35,6 +35,11 @@ from documents.models import DocumentType
 from documents.models import StoragePath
 from documents.models import Tag
 from documents.models import WorkflowTrigger
+from documents.ocr_intake import before_write as intake_before_write
+from documents.ocr_intake import bind as bind_intake
+from documents.ocr_intake import creation_transaction as intake_creation_transaction
+from documents.ocr_intake import parser_for_intake
+from documents.ocr_writer_hooks import consumer_writer
 from documents.parsers import ParseError
 from documents.permissions import set_permissions_for_object
 from documents.plugins.base import AlwaysRunPluginMixin
@@ -398,6 +403,7 @@ class ConsumerPlugin(
                 exception=e,
             )
 
+    @consumer_writer
     def run(self) -> "ConsumeFileSuccessResult":
         """
         Return the document object if it was successfully created.
@@ -527,6 +533,11 @@ class ConsumerPlugin(
                         self.working_copy,
                         self.log,
                     )
+                    document_parser = parser_for_intake(
+                        self,
+                        document_parser,
+                        produce_archive,
+                    )
                     document_parser.parse(
                         self.working_copy,
                         mime_type,
@@ -594,7 +605,8 @@ class ConsumerPlugin(
                 # now that everything is done, we can start to store the document
                 # in the system. This will be a transaction and reasonably fast.
                 try:
-                    with transaction.atomic():
+                    intake_before_write()
+                    with transaction.atomic(), intake_creation_transaction():
                         # store the document.
                         if self.input_doc.root_document_id:
                             # If this is a new version of an existing document, we need
@@ -663,6 +675,7 @@ class ConsumerPlugin(
                                 mime_type=mime_type,
                             )
 
+                        bind_intake(document)
                         # If we get here, it was successful. Proceed with post-consume
                         # hooks. If they fail, nothing will get changed.
 

@@ -51,6 +51,17 @@ from documents.models import StoragePath
 from documents.models import Tag
 from documents.models import WorkflowRun
 from documents.models import WorkflowTrigger
+from documents.ocr_application import parser_for_reprocess
+from documents.ocr_application import reprocess_before_write
+from documents.ocr_application import reprocess_succeeded
+from documents.ocr_application import reprocess_task
+from documents.ocr_coordination import assert_current_owner
+from documents.ocr_coordination import mutation_failed
+from documents.ocr_intake import intake_task
+from documents.ocr_writer_hooks import bulk_document_task_writer
+from documents.ocr_writer_hooks import index_document_task_writer
+from documents.ocr_writer_hooks import remove_index_task_writer
+from documents.ocr_writer_hooks import trash_writer
 from documents.plugins.base import ConsumeTaskPlugin
 from documents.plugins.base import StopConsumeTaskError
 from documents.plugins.helpers import ProgressManager
@@ -96,6 +107,7 @@ def index_optimize() -> None:
     retry_backoff=60,
     retry_jitter=True,
 )
+@index_document_task_writer
 def index_document(self, document_id: int) -> None:
     """
     Deferred single-document index write.
@@ -128,6 +140,7 @@ def index_document(self, document_id: int) -> None:
     retry_backoff=60,
     retry_jitter=True,
 )
+@remove_index_task_writer
 def remove_document_from_index(self, doc_id: int) -> None:
     """
     Deferred single-document index removal.
@@ -179,6 +192,7 @@ def train_classifier(
 
 
 @shared_task(bind=True)
+@intake_task
 def consume_file(
     self: Task,
     input_doc: ConsumableDocument,
@@ -308,6 +322,7 @@ def sanity_check(*, raise_on_error: bool = True) -> str:
 
 
 @shared_task
+@bulk_document_task_writer
 def bulk_update_documents(document_ids) -> None:
     from documents.search import get_backend
 
@@ -342,10 +357,12 @@ def bulk_update_documents(document_ids) -> None:
 
 
 @shared_task
+@reprocess_task
 def update_document_content_maybe_archive_file(
     document_id,
     *,
     remote_ocr: bool = False,
+    ocr_application_id=None,
 ) -> None:
     """
     Re-creates OCR content and thumbnail for a document, and archive file if
@@ -381,6 +398,7 @@ def update_document_content_maybe_archive_file(
                 mime_type,
                 document.source_path,
             )
+            parser = parser_for_reprocess(document, parser)
             parser.parse(
                 document.source_path,
                 mime_type,
@@ -389,6 +407,7 @@ def update_document_content_maybe_archive_file(
 
             thumbnail = parser.get_thumbnail(document.source_path, mime_type)
 
+            reprocess_before_write()
             with transaction.atomic():
                 oldDocument = Document.objects.get(pk=document.pk)
                 if parser.get_archive_path():
@@ -443,13 +462,16 @@ def update_document_content_maybe_archive_file(
                             action=LogEntry.Action.UPDATE,
                         )
 
+                assert_current_owner([document.pk])
                 with FileLock(settings.MEDIA_LOCK):
                     if parser.get_archive_path():
                         create_source_path_directory(document.archive_path)
                         shutil.move(parser.get_archive_path(), document.archive_path)
+                    assert_current_owner([document.pk])
                     shutil.move(thumbnail, document.thumbnail_path)
 
             document.refresh_from_db()
+            assert_current_owner([document.pk])
             logger.info(
                 f"Updating index for document {document_id} ({document.archive_checksum})",
             )
@@ -461,15 +483,19 @@ def update_document_content_maybe_archive_file(
             if ai_config.llm_index_enabled:
                 llm_index_add_or_update_document(document)
 
+            assert_current_owner([document.pk])
             clear_document_caches(document.pk)
+            reprocess_succeeded(document)
 
         except Exception:
+            mutation_failed()
             logger.exception(
                 f"Error while parsing document {document} (ID: {document_id})",
             )
 
 
 @shared_task
+@trash_writer
 def empty_trash(doc_ids=None) -> None:
     if doc_ids is None:
         logger.info("Emptying trash of all expired documents")
@@ -498,6 +524,7 @@ def empty_trash(doc_ids=None) -> None:
                 object_id__in=deleted_document_ids,
             ).delete()
     except Exception as e:  # pragma: no cover
+        mutation_failed()
         logger.exception(f"Error while emptying trash: {e}")
     finally:
         models.signals.post_delete.disconnect(

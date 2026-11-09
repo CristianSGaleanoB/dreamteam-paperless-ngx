@@ -951,6 +951,166 @@ ARCHIVE_FILE_GENERATION = get_choice_from_env(
 # path is used unless this flag is enabled.
 OCR_ACL_ENABLED: Final[bool] = get_bool_from_env("PAPERLESS_OCR_ACL_ENABLED")
 
+OCR_SERVICE_MICROSERVICE_CONFIGURED = "OCR_SERVICE_MICROSERVICE" in os.environ
+OCR_SERVICE_MICROSERVICE = get_bool_from_env("OCR_SERVICE_MICROSERVICE", "false")
+OCR_SERVICE_PROFILE = os.getenv("PAPERLESS_OCR_SERVICE_PROFILE", "i7-synthetic")
+OCR_GENERAL_MAXIMUM_INPUT_BYTES = get_int_from_env(
+    "PAPERLESS_OCR_GENERAL_MAXIMUM_INPUT_BYTES",
+    20 * 1024 * 1024,
+)
+if OCR_SERVICE_PROFILE not in {"i7-synthetic", "general-pdf"} or not (
+    1 <= OCR_GENERAL_MAXIMUM_INPUT_BYTES <= 2_147_483_647
+):
+    raise ImproperlyConfigured("Invalid OCR service profile or general input budget.")
+_OCR_GENERAL = OCR_SERVICE_MICROSERVICE and OCR_SERVICE_PROFILE == "general-pdf"
+OCR_G1_ENABLED: Final[bool] = get_bool_from_env("PAPERLESS_OCR_G1_ENABLED")
+OCR_I7_SCOPED_OPTIONS_ENABLED = get_bool_from_env(
+    "PAPERLESS_OCR_I7_SCOPED_OPTIONS_ENABLED",
+)
+OCR_I7_SCOPED_SNAPSHOT_SHA256 = os.getenv(
+    "PAPERLESS_OCR_I7_SCOPED_SNAPSHOT_SHA256",
+    "",
+)
+OCR_I7_APPLICATION_ENABLED = (
+    not OCR_SERVICE_MICROSERVICE_CONFIGURED
+    and get_bool_from_env(
+        "PAPERLESS_OCR_I7_APPLICATION_ENABLED",
+    )
+)
+OCR_I7_DOCUMENT_IDS = tuple(
+    int(value) for value in get_list_from_env("PAPERLESS_OCR_I7_DOCUMENT_IDS")
+)
+if OCR_SERVICE_MICROSERVICE_CONFIGURED:
+    OCR_I7_APPLICATION_ENABLED = OCR_SERVICE_MICROSERVICE and (
+        _OCR_GENERAL or bool(OCR_I7_DOCUMENT_IDS)
+    )
+if (OCR_I7_APPLICATION_ENABLED or OCR_I7_SCOPED_OPTIONS_ENABLED) and (
+    not OCR_G1_ENABLED or OCR_ACL_ENABLED
+):
+    raise ImproperlyConfigured(
+        "I7 requires G1 coordination and the original HTTP parser disabled.",
+    )
+OCR_I7_SYNTHETIC_INPUT_SHA256S = frozenset(
+    get_list_from_env("PAPERLESS_OCR_I7_SYNTHETIC_INPUT_SHA256S"),
+)
+OCR_I7_SNAPSHOT_FILE = get_path_from_env("PAPERLESS_OCR_I7_SNAPSHOT_FILE")
+OCR_I7_ARTIFACT_ROOT = get_path_from_env("PAPERLESS_OCR_I7_ARTIFACT_ROOT")
+OCR_I7_WAIT_SECONDS = get_int_from_env("PAPERLESS_OCR_I7_WAIT_SECONDS")
+OCR_I7_EXECUTION_DEADLINE_SECONDS = get_int_from_env(
+    "PAPERLESS_OCR_I7_EXECUTION_DEADLINE_SECONDS",
+)
+OCR_I7_MAXIMUM_TEXT_BYTES = get_int_from_env("PAPERLESS_OCR_I7_MAXIMUM_TEXT_BYTES")
+OCR_I7_MAXIMUM_PDF_BYTES = get_int_from_env("PAPERLESS_OCR_I7_MAXIMUM_PDF_BYTES")
+OCR_I7_MAXIMUM_RESPONSE_BYTES = get_int_from_env(
+    "PAPERLESS_OCR_I7_MAXIMUM_RESPONSE_BYTES",
+)
+if (OCR_I7_APPLICATION_ENABLED or OCR_I7_SCOPED_OPTIONS_ENABLED) and not (
+    get_bool_from_env("PAPERLESS_OCR_G5_CONNECTOR_ENABLED")
+    and (_OCR_GENERAL or OCR_I7_DOCUMENT_IDS)
+    and all(value > 0 for value in OCR_I7_DOCUMENT_IDS)
+    and (_OCR_GENERAL or OCR_I7_SYNTHETIC_INPUT_SHA256S)
+    and all(
+        len(value) == 64 and set(value) <= set("0123456789abcdef")
+        for value in OCR_I7_SYNTHETIC_INPUT_SHA256S
+    )
+    and (
+        _OCR_GENERAL
+        or (
+            OCR_I7_SNAPSHOT_FILE
+            and OCR_I7_SNAPSHOT_FILE.is_absolute()
+            and OCR_I7_SNAPSHOT_FILE.is_file()
+        )
+    )
+    and OCR_I7_ARTIFACT_ROOT
+    and OCR_I7_ARTIFACT_ROOT.is_absolute()
+    and OCR_I7_ARTIFACT_ROOT.is_dir()
+    and OCR_I7_WAIT_SECONDS
+    and OCR_I7_EXECUTION_DEADLINE_SECONDS
+    and 1 <= OCR_I7_EXECUTION_DEADLINE_SECONDS <= OCR_I7_WAIT_SECONDS <= 180
+    and OCR_I7_MAXIMUM_TEXT_BYTES
+    and OCR_I7_MAXIMUM_PDF_BYTES
+    and OCR_I7_MAXIMUM_RESPONSE_BYTES
+    and 131072 <= OCR_I7_MAXIMUM_RESPONSE_BYTES <= 67108864
+    and 0 < OCR_I7_MAXIMUM_TEXT_BYTES <= OCR_I7_MAXIMUM_RESPONSE_BYTES
+    and 0 < OCR_I7_MAXIMUM_PDF_BYTES <= OCR_I7_MAXIMUM_RESPONSE_BYTES
+):
+    raise ImproperlyConfigured(
+        "I7 requires explicit cohort, snapshot, artifact and bounded execution/HTTP configuration.",
+    )
+if OCR_I7_SCOPED_OPTIONS_ENABLED and _OCR_GENERAL:
+    raise ImproperlyConfigured("General OCR cannot use frozen I7 scoped options.")
+if OCR_I7_SCOPED_OPTIONS_ENABLED and not (
+    len(OCR_I7_DOCUMENT_IDS) == 1
+    and len(OCR_I7_SYNTHETIC_INPUT_SHA256S) == 1
+    and len(OCR_I7_SCOPED_SNAPSHOT_SHA256) == 64
+    and set(OCR_I7_SCOPED_SNAPSHOT_SHA256) <= set("0123456789abcdef")
+):
+    raise ImproperlyConfigured(
+        "I7 scoped options require one approved root/input and a snapshot SHA-256 pin.",
+    )
+
+OCR_I8_INTAKE_ENABLED = not OCR_SERVICE_MICROSERVICE_CONFIGURED and get_bool_from_env(
+    "PAPERLESS_OCR_I8_INTAKE_ENABLED",
+)
+OCR_I8_ENVIRONMENT = os.getenv("PAPERLESS_OCR_I8_ENVIRONMENT", "")
+OCR_I8_TASK_IDS = frozenset(get_list_from_env("PAPERLESS_OCR_I8_TASK_IDS"))
+if OCR_SERVICE_MICROSERVICE_CONFIGURED:
+    OCR_I8_INTAKE_ENABLED = OCR_SERVICE_MICROSERVICE and (
+        _OCR_GENERAL or bool(OCR_I8_TASK_IDS)
+    )
+OCR_I8_SYNTHETIC_INPUT_SHA256S = frozenset(
+    get_list_from_env("PAPERLESS_OCR_I8_SYNTHETIC_INPUT_SHA256S"),
+)
+OCR_I8_SNAPSHOT_FILE = get_path_from_env("PAPERLESS_OCR_I8_SNAPSHOT_FILE")
+if OCR_I8_INTAKE_ENABLED and not (
+    OCR_G1_ENABLED
+    and not OCR_ACL_ENABLED
+    and get_bool_from_env("PAPERLESS_OCR_G5_CONNECTOR_ENABLED")
+    and OCR_I8_ENVIRONMENT
+    and len(OCR_I8_ENVIRONMENT) <= 64
+    and (_OCR_GENERAL or OCR_I8_TASK_IDS)
+    and all(0 < len(value) <= 128 for value in OCR_I8_TASK_IDS)
+    and (_OCR_GENERAL or OCR_I8_SYNTHETIC_INPUT_SHA256S)
+    and all(
+        len(value) == 64 and set(value) <= set("0123456789abcdef")
+        for value in OCR_I8_SYNTHETIC_INPUT_SHA256S
+    )
+    and (
+        _OCR_GENERAL
+        or (
+            OCR_I8_SNAPSHOT_FILE
+            and OCR_I8_SNAPSHOT_FILE.is_absolute()
+            and OCR_I8_SNAPSHOT_FILE.is_file()
+        )
+    )
+    and OCR_I7_ARTIFACT_ROOT
+    and OCR_I7_ARTIFACT_ROOT.is_absolute()
+    and OCR_I7_ARTIFACT_ROOT.is_dir()
+    and OCR_I7_WAIT_SECONDS
+    and OCR_I7_EXECUTION_DEADLINE_SECONDS
+    and 1 <= OCR_I7_EXECUTION_DEADLINE_SECONDS <= OCR_I7_WAIT_SECONDS <= 180
+    and OCR_I7_MAXIMUM_RESPONSE_BYTES
+    and 131072 <= OCR_I7_MAXIMUM_RESPONSE_BYTES <= 67108864
+    and OCR_I7_MAXIMUM_TEXT_BYTES
+    and 0 < OCR_I7_MAXIMUM_TEXT_BYTES <= OCR_I7_MAXIMUM_RESPONSE_BYTES
+    and OCR_I7_MAXIMUM_PDF_BYTES
+    and 0 < OCR_I7_MAXIMUM_PDF_BYTES <= OCR_I7_MAXIMUM_RESPONSE_BYTES
+):
+    raise ImproperlyConfigured(
+        "I8 requires G1, authenticated connector and explicit synthetic upload/snapshot/budget configuration.",
+    )
+
+if OCR_SERVICE_MICROSERVICE and not (
+    OCR_I7_APPLICATION_ENABLED or OCR_I8_INTAKE_ENABLED
+):
+    raise ImproperlyConfigured(
+        "OCR_SERVICE_MICROSERVICE requires an explicitly configured approved I7 or I8 cohort.",
+    )
+if OCR_SERVICE_MICROSERVICE_CONFIGURED and OCR_ACL_ENABLED:
+    raise ImproperlyConfigured(
+        "The public OCR selector requires the historical HTTP parser disabled.",
+    )
+
 OCR_ACL_ENDPOINT = os.getenv("PAPERLESS_OCR_ACL_ENDPOINT", "http://localhost:8080")
 
 OCR_ACL_TIMEOUT = get_int_from_env("PAPERLESS_OCR_ACL_TIMEOUT", 120)

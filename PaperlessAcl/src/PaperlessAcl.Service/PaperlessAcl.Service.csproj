@@ -5,6 +5,11 @@
     <ProjectReference Include="..\PaperlessAcl.Ocr\PaperlessAcl.Ocr.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
+    <Compile Include="../../../../ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs" Link="G5/EventTrust.cs" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
