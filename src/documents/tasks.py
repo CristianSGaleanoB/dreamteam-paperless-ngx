@@ -375,7 +375,10 @@ def update_document_content_maybe_archive_file(
 
     mime_type = document.mime_type
 
-    parser_class = get_parser_registry().get_parser_for_file(
+    from documents.ocr_application import remote_reprocess_parser_class
+    from documents.ocr_general import select_archive_intent
+
+    parser_class = remote_reprocess_parser_class(mime_type) or get_parser_registry().get_parser_for_file(
         mime_type,
         document.original_filename or "",
         document.source_path,
@@ -393,10 +396,11 @@ def update_document_content_maybe_archive_file(
         parser.configure(ParserContext())
 
         try:
-            produce_archive = should_produce_archive(
+            produce_archive = select_archive_intent(
                 parser,
                 mime_type,
                 document.source_path,
+                legacy=should_produce_archive,
             )
             parser = parser_for_reprocess(document, parser)
             parser.parse(

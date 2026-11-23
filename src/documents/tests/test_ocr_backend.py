@@ -158,6 +158,112 @@ def test_public_configuration_default_and_validation(value):
         assert result.stdout.strip() == "False"
 
 
+@pytest.mark.parametrize(
+    "profile",
+    ["i7-synthetic", "general-pdf", "general-document", "general-multiformat"],
+)
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "invalid_document_id",
+        "nonpositive_document_id",
+        "invalid_i7_hash",
+        "invalid_task_id",
+        "invalid_i8_hash",
+        "missing_i7_snapshot",
+        "missing_i8_snapshot",
+        "no_synthetic_enrollment",
+        "no_g1",
+        "no_connector",
+        "bad_budget",
+    ],
+)
+def test_synthetic_configuration_is_validated_only_when_used(tmp_path, profile, case):
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text("{}")
+    configuration = tmp_path / "paperless.conf"
+    configuration.write_text("")
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("PAPERLESS_OCR_") and key != "OCR_SERVICE_MICROSERVICE"
+    }
+    environment.update(
+        {
+            "PAPERLESS_CONFIGURATION_PATH": str(configuration),
+            "OCR_SERVICE_MICROSERVICE": "true",
+            "PAPERLESS_OCR_SERVICE_PROFILE": profile,
+            "PAPERLESS_OCR_G1_ENABLED": "true",
+            "PAPERLESS_OCR_G5_CONNECTOR_ENABLED": "true",
+            "PAPERLESS_OCR_I7_DOCUMENT_IDS": "1",
+            "PAPERLESS_OCR_I7_SYNTHETIC_INPUT_SHA256S": "a" * 64,
+            "PAPERLESS_OCR_I8_TASK_IDS": "synthetic-task",
+            "PAPERLESS_OCR_I8_SYNTHETIC_INPUT_SHA256S": "b" * 64,
+            "PAPERLESS_OCR_I7_SNAPSHOT_FILE": str(snapshot),
+            "PAPERLESS_OCR_I8_SNAPSHOT_FILE": str(snapshot),
+            "PAPERLESS_OCR_I8_ENVIRONMENT": "configuration-test",
+            "PAPERLESS_OCR_I7_ARTIFACT_ROOT": str(tmp_path),
+            "PAPERLESS_OCR_I7_WAIT_SECONDS": "180",
+            "PAPERLESS_OCR_I7_EXECUTION_DEADLINE_SECONDS": "120",
+            "PAPERLESS_OCR_I7_MAXIMUM_TEXT_BYTES": "1024",
+            "PAPERLESS_OCR_I7_MAXIMUM_PDF_BYTES": "1024",
+            "PAPERLESS_OCR_I7_MAXIMUM_RESPONSE_BYTES": "131072",
+        },
+    )
+    changes = {
+        "invalid_document_id": ("PAPERLESS_OCR_I7_DOCUMENT_IDS", "not-an-id"),
+        "nonpositive_document_id": ("PAPERLESS_OCR_I7_DOCUMENT_IDS", "-1"),
+        "invalid_i7_hash": ("PAPERLESS_OCR_I7_SYNTHETIC_INPUT_SHA256S", "invalid"),
+        "invalid_task_id": ("PAPERLESS_OCR_I8_TASK_IDS", "x" * 129),
+        "invalid_i8_hash": ("PAPERLESS_OCR_I8_SYNTHETIC_INPUT_SHA256S", "G" * 64),
+        "missing_i7_snapshot": (
+            "PAPERLESS_OCR_I7_SNAPSHOT_FILE",
+            str(tmp_path / "missing.json"),
+        ),
+        "missing_i8_snapshot": (
+            "PAPERLESS_OCR_I8_SNAPSHOT_FILE",
+            str(tmp_path / "missing.json"),
+        ),
+        "no_g1": ("PAPERLESS_OCR_G1_ENABLED", "false"),
+        "no_connector": ("PAPERLESS_OCR_G5_CONNECTOR_ENABLED", "false"),
+        "bad_budget": ("PAPERLESS_OCR_I7_WAIT_SECONDS", "0"),
+    }
+    if case == "no_synthetic_enrollment":
+        for name in (
+            "PAPERLESS_OCR_I7_DOCUMENT_IDS",
+            "PAPERLESS_OCR_I7_SYNTHETIC_INPUT_SHA256S",
+            "PAPERLESS_OCR_I8_TASK_IDS",
+            "PAPERLESS_OCR_I8_SYNTHETIC_INPUT_SHA256S",
+            "PAPERLESS_OCR_I7_SNAPSHOT_FILE",
+            "PAPERLESS_OCR_I8_SNAPSHOT_FILE",
+        ):
+            environment.pop(name)
+    elif case != "valid":
+        key, value = changes[case]
+        environment[key] = value
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "from paperless import settings as s; print(s.OCR_I7_APPLICATION_ENABLED, s.OCR_I8_INTAKE_ENABLED)",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if case in {"no_g1", "no_connector", "bad_budget"} or (
+        profile == "i7-synthetic" and case != "valid"
+    ):
+        assert result.returncode != 0
+        assert any(code in result.stderr for code in ("I7", "I8", "ValueError"))
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "True True"
+
+
 @pytest.mark.parametrize("cohort", ["i7", "i8", "both"])
 def test_one_public_switch_derives_configured_cohort_gates(tmp_path, cohort):
     snapshot = tmp_path / "snapshot.json"
@@ -521,3 +627,68 @@ def test_admitted_reprocess_failure_never_invokes_legacy(
     events = [getattr(record, "ocr", {}).get("event") for record in caplog.records]
     assert "ocr.fallback.blocked" in events
     assert "ocr.recovery.pending" in events
+
+
+@pytest.mark.parametrize("worker_seconds,expected", [(1800, 180), (60, 60)])
+def test_intake_observer_uses_the_shorter_existing_wait_or_worker_budget(
+    worker_seconds,
+    expected,
+):
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("PAPERLESS_OCR_") and key != "OCR_SERVICE_MICROSERVICE"
+    }
+    environment.update(
+        {
+            "OCR_SERVICE_MICROSERVICE": "false",
+            "PAPERLESS_OCR_G1_ENABLED": "true",
+            "PAPERLESS_OCR_I8_ENVIRONMENT": "observer-timing-tests",
+            "PAPERLESS_OCR_I7_WAIT_SECONDS": "180",
+            "PAPERLESS_WORKER_TIMEOUT": str(worker_seconds),
+        },
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "from paperless import settings as s; print(s.CELERY_BEAT_SCHEDULE['ocr-intake-interruption-observation']['schedule'])",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert int(result.stdout.strip()) == expected
+
+
+def test_observer_preserves_the_worker_budget_when_unused_wait_is_not_configured():
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("PAPERLESS_OCR_") and key != "OCR_SERVICE_MICROSERVICE"
+    }
+    environment.update(
+        {
+            "OCR_SERVICE_MICROSERVICE": "false",
+            "PAPERLESS_OCR_G1_ENABLED": "true",
+            "PAPERLESS_OCR_I8_ENVIRONMENT": "observer-timing-tests",
+            "PAPERLESS_WORKER_TIMEOUT": "1800",
+        },
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "from paperless import settings as s; print(s.CELERY_BEAT_SCHEDULE['ocr-intake-interruption-observation']['schedule'])",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert int(result.stdout.strip()) == 1800

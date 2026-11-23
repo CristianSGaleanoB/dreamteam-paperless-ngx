@@ -35,10 +35,14 @@ from documents.models import DocumentType
 from documents.models import StoragePath
 from documents.models import Tag
 from documents.models import WorkflowTrigger
+from documents.ocr_general import select_archive_intent
 from documents.ocr_intake import before_write as intake_before_write
 from documents.ocr_intake import bind as bind_intake
 from documents.ocr_intake import creation_transaction as intake_creation_transaction
 from documents.ocr_intake import parser_for_intake
+from documents.ocr_intake import remote_intake_parser_class
+from documents.ocr_intake_continuation import archive_intent as intake_archive_intent
+from documents.ocr_intake_continuation import resuming as intake_resuming
 from documents.ocr_writer_hooks import consumer_writer
 from documents.parsers import ParseError
 from documents.permissions import set_permissions_for_object
@@ -467,7 +471,7 @@ class ConsumerPlugin(
 
             # Based on the mime type, get the parser for that type
             parser_class: type[ParserProtocol] | None = (
-                get_parser_registry().get_parser_for_file(
+                remote_intake_parser_class(mime_type) or get_parser_registry().get_parser_for_file(
                     mime_type,
                     self.filename,
                     self.working_copy,
@@ -492,13 +496,14 @@ class ConsumerPlugin(
 
             # Notify all listeners that we're going to do some work.
 
-            document_consumption_started.send(
-                sender=self.__class__,
-                filename=self.working_copy,
-                logging_group=self.logging_group,
-            )
+            if not intake_resuming():
+                document_consumption_started.send(
+                    sender=self.__class__,
+                    filename=self.working_copy,
+                    logging_group=self.logging_group,
+                )
 
-            self.run_pre_consume_script()
+                self.run_pre_consume_script()
 
             # This doesn't parse the document yet, but gives us a parser.
             with parser_class() as document_parser:
@@ -527,11 +532,15 @@ class ConsumerPlugin(
                     )
                     self.log.debug(f"Parsing {self.filename}...")
 
-                    produce_archive = should_produce_archive(
-                        document_parser,
-                        mime_type,
-                        self.working_copy,
-                        self.log,
+                    produce_archive = (
+                        intake_archive_intent(None)
+                        if intake_resuming()
+                        else select_archive_intent(
+                            document_parser,
+                            mime_type,
+                            self.working_copy,
+                            legacy=lambda parser, media, path: should_produce_archive(parser, media, path, self.log),
+                        )
                     )
                     document_parser = parser_for_intake(
                         self,

@@ -958,11 +958,18 @@ OCR_GENERAL_MAXIMUM_INPUT_BYTES = get_int_from_env(
     "PAPERLESS_OCR_GENERAL_MAXIMUM_INPUT_BYTES",
     20 * 1024 * 1024,
 )
-if OCR_SERVICE_PROFILE not in {"i7-synthetic", "general-pdf"} or not (
-    1 <= OCR_GENERAL_MAXIMUM_INPUT_BYTES <= 2_147_483_647
-):
+if OCR_SERVICE_PROFILE not in {
+    "i7-synthetic",
+    "general-pdf",
+    "general-document",
+    "general-multiformat",
+} or not (1 <= OCR_GENERAL_MAXIMUM_INPUT_BYTES <= 2_147_483_647):
     raise ImproperlyConfigured("Invalid OCR service profile or general input budget.")
-_OCR_GENERAL = OCR_SERVICE_MICROSERVICE and OCR_SERVICE_PROFILE == "general-pdf"
+_OCR_GENERAL = OCR_SERVICE_MICROSERVICE and OCR_SERVICE_PROFILE in {
+    "general-pdf",
+    "general-document",
+    "general-multiformat",
+}
 OCR_G1_ENABLED: Final[bool] = get_bool_from_env("PAPERLESS_OCR_G1_ENABLED")
 OCR_I7_SCOPED_OPTIONS_ENABLED = get_bool_from_env(
     "PAPERLESS_OCR_I7_SCOPED_OPTIONS_ENABLED",
@@ -977,8 +984,12 @@ OCR_I7_APPLICATION_ENABLED = (
         "PAPERLESS_OCR_I7_APPLICATION_ENABLED",
     )
 )
-OCR_I7_DOCUMENT_IDS = tuple(
-    int(value) for value in get_list_from_env("PAPERLESS_OCR_I7_DOCUMENT_IDS")
+OCR_I7_DOCUMENT_IDS = (
+    ()
+    if _OCR_GENERAL
+    else tuple(
+        int(value) for value in get_list_from_env("PAPERLESS_OCR_I7_DOCUMENT_IDS")
+    )
 )
 if OCR_SERVICE_MICROSERVICE_CONFIGURED:
     OCR_I7_APPLICATION_ENABLED = OCR_SERVICE_MICROSERVICE and (
@@ -1006,12 +1017,19 @@ OCR_I7_MAXIMUM_RESPONSE_BYTES = get_int_from_env(
 )
 if (OCR_I7_APPLICATION_ENABLED or OCR_I7_SCOPED_OPTIONS_ENABLED) and not (
     get_bool_from_env("PAPERLESS_OCR_G5_CONNECTOR_ENABLED")
-    and (_OCR_GENERAL or OCR_I7_DOCUMENT_IDS)
-    and all(value > 0 for value in OCR_I7_DOCUMENT_IDS)
-    and (_OCR_GENERAL or OCR_I7_SYNTHETIC_INPUT_SHA256S)
-    and all(
-        len(value) == 64 and set(value) <= set("0123456789abcdef")
-        for value in OCR_I7_SYNTHETIC_INPUT_SHA256S
+    and (
+        _OCR_GENERAL
+        or (OCR_I7_DOCUMENT_IDS and all(value > 0 for value in OCR_I7_DOCUMENT_IDS))
+    )
+    and (
+        _OCR_GENERAL
+        or (
+            OCR_I7_SYNTHETIC_INPUT_SHA256S
+            and all(
+                len(value) == 64 and set(value) <= set("0123456789abcdef")
+                for value in OCR_I7_SYNTHETIC_INPUT_SHA256S
+            )
+        )
     )
     and (
         _OCR_GENERAL
@@ -1035,7 +1053,8 @@ if (OCR_I7_APPLICATION_ENABLED or OCR_I7_SCOPED_OPTIONS_ENABLED) and not (
     and 0 < OCR_I7_MAXIMUM_PDF_BYTES <= OCR_I7_MAXIMUM_RESPONSE_BYTES
 ):
     raise ImproperlyConfigured(
-        "I7 requires explicit cohort, snapshot, artifact and bounded execution/HTTP configuration.",
+        "I7 requires connector, artifact and bounded execution/HTTP configuration; "
+        "synthetic profiles also require a cohort and snapshot.",
     )
 if OCR_I7_SCOPED_OPTIONS_ENABLED and _OCR_GENERAL:
     raise ImproperlyConfigured("General OCR cannot use frozen I7 scoped options.")
@@ -1062,18 +1081,34 @@ OCR_I8_SYNTHETIC_INPUT_SHA256S = frozenset(
     get_list_from_env("PAPERLESS_OCR_I8_SYNTHETIC_INPUT_SHA256S"),
 )
 OCR_I8_SNAPSHOT_FILE = get_path_from_env("PAPERLESS_OCR_I8_SNAPSHOT_FILE")
+if OCR_G1_ENABLED and OCR_I8_ENVIRONMENT:
+    if CELERY_TASK_TIME_LIMIT <= 0:
+        raise ImproperlyConfigured("I8 recovery observation requires a finite worker budget.")
+    CELERY_BEAT_SCHEDULE["ocr-intake-interruption-observation"] = {
+        "task": "documents.ocr_intake_recovery.observe_interrupted_intakes",
+        "schedule": min(CELERY_TASK_TIME_LIMIT, OCR_I7_WAIT_SECONDS)
+        if OCR_I7_WAIT_SECONDS is not None and OCR_I7_WAIT_SECONDS > 0
+        else CELERY_TASK_TIME_LIMIT,
+    }
 if OCR_I8_INTAKE_ENABLED and not (
     OCR_G1_ENABLED
     and not OCR_ACL_ENABLED
     and get_bool_from_env("PAPERLESS_OCR_G5_CONNECTOR_ENABLED")
     and OCR_I8_ENVIRONMENT
     and len(OCR_I8_ENVIRONMENT) <= 64
-    and (_OCR_GENERAL or OCR_I8_TASK_IDS)
-    and all(0 < len(value) <= 128 for value in OCR_I8_TASK_IDS)
-    and (_OCR_GENERAL or OCR_I8_SYNTHETIC_INPUT_SHA256S)
-    and all(
-        len(value) == 64 and set(value) <= set("0123456789abcdef")
-        for value in OCR_I8_SYNTHETIC_INPUT_SHA256S
+    and (
+        _OCR_GENERAL
+        or (OCR_I8_TASK_IDS and all(0 < len(value) <= 128 for value in OCR_I8_TASK_IDS))
+    )
+    and (
+        _OCR_GENERAL
+        or (
+            OCR_I8_SYNTHETIC_INPUT_SHA256S
+            and all(
+                len(value) == 64 and set(value) <= set("0123456789abcdef")
+                for value in OCR_I8_SYNTHETIC_INPUT_SHA256S
+            )
+        )
     )
     and (
         _OCR_GENERAL
@@ -1097,7 +1132,8 @@ if OCR_I8_INTAKE_ENABLED and not (
     and 0 < OCR_I7_MAXIMUM_PDF_BYTES <= OCR_I7_MAXIMUM_RESPONSE_BYTES
 ):
     raise ImproperlyConfigured(
-        "I8 requires G1, authenticated connector and explicit synthetic upload/snapshot/budget configuration.",
+        "I8 requires G1, authenticated connector, environment, artifact and bounded "
+        "execution/HTTP configuration; synthetic profiles also require a cohort and snapshot.",
     )
 
 if OCR_SERVICE_MICROSERVICE and not (

@@ -8,6 +8,7 @@ class DocumentsConfig(AppConfig):
     verbose_name = _("Documents")
 
     def ready(self) -> None:
+        from documents.ocr_intake_recovery import register_observer
         from documents.signals import document_consumption_finished
         from documents.signals import document_updated
         from documents.signals.handlers import add_inbox_tags
@@ -21,6 +22,7 @@ class DocumentsConfig(AppConfig):
         from documents.signals.handlers import set_storage_path
         from documents.signals.handlers import set_tags
 
+        register_observer()
         document_consumption_finished.connect(add_inbox_tags)
         document_consumption_finished.connect(set_correspondent)
         document_consumption_finished.connect(set_document_type)
