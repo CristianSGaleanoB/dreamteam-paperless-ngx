@@ -216,6 +216,8 @@ class ArtifactVolume:
         *,
         holder_id: str,
         maximum_input_bytes: int = MAX_INPUT_BYTES,
+        media_type: str = "application/pdf",
+        profile: str = "general-document",
     ) -> dict:
         """Stages immutable processing input under an ACL obligation hold.
 
@@ -229,8 +231,20 @@ class ArtifactVolume:
             raise ArtifactError("ARTIFACT_SIZE")
         if not 1 <= len(content) <= maximum_input_bytes:
             raise ArtifactError("ARTIFACT_SIZE")
-        if not content.startswith(_PDF_MAGIC):
-            raise ArtifactError("ARTIFACT_MEDIA")
+        if media_type == "application/pdf":
+            if not content.startswith(_PDF_MAGIC):
+                raise ArtifactError("ARTIFACT_MEDIA")
+        else:
+            import magic
+
+            from documents import ocr_general
+
+            if (
+                media_type
+                not in ocr_general.input_media_types(profile=profile)
+                or magic.from_buffer(content, mime=True) != media_type
+            ):
+                raise ArtifactError("ARTIFACT_MEDIA")
         self.acquire_hold(request_id, holder_id, "acl_obligation")
         artifact_id = str(uuid.uuid4())
         blobs = self._blobs(request_id)
@@ -242,7 +256,7 @@ class ArtifactVolume:
         return {
             "artifact_id": artifact_id,
             "role": "processing_input",
-            "media_type": "application/pdf",
+            "media_type": media_type,
             "byte_length": len(content),
             "digest": hashlib.sha256(content).hexdigest(),
         }

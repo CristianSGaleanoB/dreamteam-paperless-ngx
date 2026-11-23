@@ -26,7 +26,11 @@ def is_mime_type_supported(mime_type: str) -> bool:
     """
     Returns True if the mime type is supported, False otherwise
     """
-    return get_parser_registry().get_parser_for_file(mime_type, "") is not None
+    from documents import ocr_general
+
+    return get_parser_registry().get_parser_for_file(mime_type, "") is not None or (
+        ocr_general.multiformat_enabled() and mime_type in ocr_general.input_media_types()
+    )
 
 
 def get_default_file_extension(mime_type: str) -> str:

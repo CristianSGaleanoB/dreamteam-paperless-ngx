@@ -134,10 +134,17 @@ def test_general_upload_dispatch_uses_existing_intake_without_task_allowlist(
     input_doc, metadata, _ = upload
     input_doc.original_file.write_bytes(pdf())
     intake = allocate("general-unlisted-task", input_doc, metadata)
+    from documents.data_models import DocumentMetadataOverrides
+
+    general_settings.OCR_I7_MAXIMUM_TEXT_BYTES = 65536
+    input_doc.mime_type = "application/pdf"
     consumer = SimpleNamespace(
-        input_doc=SimpleNamespace(mime_type="application/pdf"),
+        input_doc=input_doc,
+        unmodified_original=None,
+        task_id="general-unlisted-task",
+        filename=input_doc.original_file.name,
         working_copy=input_doc.original_file,
-        metadata=SimpleNamespace(owner_id=metadata.owner_id, remote_ocr=False),
+        metadata=DocumentMetadataOverrides(owner_id=metadata.owner_id),
     )
     monkeypatch.setattr(
         "documents.ocr_intake.check_remote_available",
