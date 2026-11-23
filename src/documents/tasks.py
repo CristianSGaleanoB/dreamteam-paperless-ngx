@@ -378,7 +378,9 @@ def update_document_content_maybe_archive_file(
     from documents.ocr_application import remote_reprocess_parser_class
     from documents.ocr_general import select_archive_intent
 
-    parser_class = remote_reprocess_parser_class(mime_type) or get_parser_registry().get_parser_for_file(
+    parser_class = remote_reprocess_parser_class(
+        mime_type,
+    ) or get_parser_registry().get_parser_for_file(
         mime_type,
         document.original_filename or "",
         document.source_path,

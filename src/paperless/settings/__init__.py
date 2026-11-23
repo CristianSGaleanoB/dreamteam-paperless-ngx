@@ -1083,7 +1083,9 @@ OCR_I8_SYNTHETIC_INPUT_SHA256S = frozenset(
 OCR_I8_SNAPSHOT_FILE = get_path_from_env("PAPERLESS_OCR_I8_SNAPSHOT_FILE")
 if OCR_G1_ENABLED and OCR_I8_ENVIRONMENT:
     if CELERY_TASK_TIME_LIMIT <= 0:
-        raise ImproperlyConfigured("I8 recovery observation requires a finite worker budget.")
+        raise ImproperlyConfigured(
+            "I8 recovery observation requires a finite worker budget.",
+        )
     CELERY_BEAT_SCHEDULE["ocr-intake-interruption-observation"] = {
         "task": "documents.ocr_intake_recovery.observe_interrupted_intakes",
         "schedule": min(CELERY_TASK_TIME_LIMIT, OCR_I7_WAIT_SECONDS)

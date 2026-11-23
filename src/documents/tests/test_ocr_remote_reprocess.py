@@ -34,7 +34,10 @@ def continuation(monkeypatch):
         parser.get_text.return_value = "new content"
         parser.get_archive_path.return_value = archive
         parser.get_thumbnail.return_value = thumbnail
-        monkeypatch.setattr("documents.ocr_thumbnail.make_remote_thumbnail", parser.get_thumbnail)
+        monkeypatch.setattr(
+            "documents.ocr_thumbnail.make_remote_thumbnail",
+            parser.get_thumbnail,
+        )
         parser_class = Mock()
         parser_class.return_value.__enter__ = Mock(return_value=parser)
         parser_class.return_value.__exit__ = Mock(return_value=False)

@@ -240,8 +240,7 @@ class ArtifactVolume:
             from documents import ocr_general
 
             if (
-                media_type
-                not in ocr_general.input_media_types(profile=profile)
+                media_type not in ocr_general.input_media_types(profile=profile)
                 or magic.from_buffer(content, mime=True) != media_type
             ):
                 raise ArtifactError("ARTIFACT_MEDIA")

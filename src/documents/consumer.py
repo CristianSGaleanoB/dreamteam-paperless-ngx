@@ -470,13 +470,13 @@ class ConsumerPlugin(
             )
 
             # Based on the mime type, get the parser for that type
-            parser_class: type[ParserProtocol] | None = (
-                remote_intake_parser_class(mime_type) or get_parser_registry().get_parser_for_file(
-                    mime_type,
-                    self.filename,
-                    self.working_copy,
-                    allow_remote=allow_remote,
-                )
+            parser_class: type[ParserProtocol] | None = remote_intake_parser_class(
+                mime_type,
+            ) or get_parser_registry().get_parser_for_file(
+                mime_type,
+                self.filename,
+                self.working_copy,
+                allow_remote=allow_remote,
             )
             if not parser_class:
                 self._fail(
@@ -539,7 +539,12 @@ class ConsumerPlugin(
                             document_parser,
                             mime_type,
                             self.working_copy,
-                            legacy=lambda parser, media, path: should_produce_archive(parser, media, path, self.log),
+                            legacy=lambda parser, media, path: should_produce_archive(
+                                parser,
+                                media,
+                                path,
+                                self.log,
+                            ),
                         )
                     )
                     document_parser = parser_for_intake(
