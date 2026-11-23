@@ -1,0 +1,27 @@
+# Separate project: sd6-lab08-search. Never combine with operational overlays.
+services:
+  search-engine:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    pull_policy: never
+    labels:
+      sd6.lab: lab08-search
+    environment:
+      discovery.type: single-node
+      cluster.name: lab08-search
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:19920:9200"
+    mem_limit: 1536m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /usr/share/elasticsearch/data:rw,nosuid,size=256m,uid=1000,gid=0
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS http://localhost:9200/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
