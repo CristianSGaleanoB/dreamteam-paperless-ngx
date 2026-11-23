@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import os
+import shutil
 import tempfile
 from contextvars import ContextVar
 from functools import wraps
@@ -115,10 +116,23 @@ def stage_materialized_result(
             "archive_path": str(archive_path) if archive is not None else None,
             "archive_digest": archive_digest,
             "archive_bytes": len(archive) if archive is not None else None,
+            **ocr_general.multiformat_evidence(application.attempt, result),
             **(
                 {
                     "archive_present": archive is not None,
                     "archive_intent": ocr_general.archive_intent(application.attempt),
+                    "archive_required": ocr_general.archive_required(
+                        application.attempt,
+                    ),
+                    **(
+                        {
+                            "input_media_type": ocr_general.input_media_type(
+                                application.attempt,
+                            ),
+                        }
+                        if ocr_general.is_document(application.attempt)
+                        else {}
+                    ),
                 }
                 if general
                 else {}
@@ -130,12 +144,31 @@ def stage_materialized_result(
 
 def load_materialization(application):
     evidence = application.evidence
+    if ocr_general.is_document(application.attempt) and evidence.get(
+        "input_media_type",
+    ) != ocr_general.input_media_type(application.attempt):
+        raise CoordinationConflict("I7_MATERIALIZATION_INTEGRITY")
+    required = evidence.get("archive_intent", True)
+    if ocr_general.is_general(application.attempt):
+        required = ocr_general.archive_required(application.attempt)
+        if (
+            evidence.get("archive_intent")
+            is not ocr_general.archive_intent(application.attempt)
+            or evidence.get("archive_required", required) is not required
+            or evidence.get("archive_present", True) is not required
+            or (
+                ocr_general.is_multiformat(application.attempt)
+                and ocr_general.evidence_extraction(evidence)
+                != ocr_general.extraction_for_attempt(application.attempt)
+            )
+        ):
+            raise CoordinationConflict("I7_MATERIALIZATION_INTEGRITY")
     if not evidence.get("archive_present", True):
         if (
             evidence.get("archive_path") is not None
             or evidence.get("archive_digest") is not None
             or evidence.get("archive_bytes") is not None
-            or evidence.get("archive_intent") is not False
+            or required is not False
             or hashlib.sha256(evidence["text"].encode()).hexdigest()
             != evidence["text_digest"]
         ):
@@ -162,7 +195,10 @@ class MaterializedParser:
         self.evidence = evidence
 
     def parse(self, document_path, mime_type, *, produce_archive):
-        if mime_type != "application/pdf" or produce_archive != self.evidence.get(
+        if mime_type != self.evidence.get(
+            "input_media_type",
+            "application/pdf",
+        ) or produce_archive != self.evidence.get(
             "archive_intent",
             True,
         ):
@@ -178,10 +214,62 @@ class MaterializedParser:
             else None
         )
 
+    def get_date(self):
+        value = ocr_general.evidence_extraction(self.evidence)
+        if value is None:
+            return self.borrowed.get_date()
+        import datetime
+
+        return (
+            datetime.datetime.fromisoformat(value["date"])
+            if value["date"] is not None
+            else None
+        )
+
+    def get_page_count(self, document_path, mime_type):
+        value = ocr_general.evidence_extraction(self.evidence)
+        return (
+            value["canonical_page_count"]
+            if value is not None
+            else self.borrowed.get_page_count(document_path, mime_type)
+        )
+
+    def extract_metadata(self, document_path, mime_type):
+        value = ocr_general.evidence_extraction(self.evidence)
+        return (
+            value["metadata"]
+            if value is not None
+            else self.borrowed.extract_metadata(document_path, mime_type)
+        )
+
     def get_thumbnail(self, document_path, mime_type):
-        return self.borrowed.get_thumbnail(
-            self.get_archive_path() or document_path,
-            mime_type,
+        from documents.ocr_thumbnail import make_remote_thumbnail
+
+        archive = self.get_archive_path()
+        if self.evidence.get("multiformat") and mime_type in {
+            "text/plain",
+            "text/csv",
+            "application/csv",
+            "text/markdown",
+        }:
+            from PIL import Image
+            from PIL import ImageDraw
+            from PIL import ImageFont
+
+            image = Image.new("RGB", (500, 500), "white")
+            draw = ImageDraw.Draw(image)
+            font = ImageFont.load_default()
+            preview = "\n".join(
+                line[:120] for line in self.get_text()[:4096].splitlines()[:40]
+            )
+            draw.multiline_text((10, 10), preview, fill="black", font=font)
+            output = Path(self.borrowed.tempdir) / "remote-text.webp"
+            image.save(output, format="WEBP")
+            return output
+        return make_remote_thumbnail(
+            archive or document_path,
+            self.borrowed.tempdir,
+            "application/pdf" if archive else mime_type,
         )
 
 
@@ -191,12 +279,72 @@ def parser_for_reprocess(document, parser):
         return parser
     if application.selected_pk != document.pk:
         raise CoordinationConflict("I7_TARGET_BINDING")
-    if application.evidence.get("runtime_admission"):
+    if application.evidence.get("runtime_admission") and not ocr_general.is_multiformat(
+        application.attempt,
+    ):
         from paperless.parsers.tesseract import RasterisedDocumentParser
 
         if not isinstance(parser, RasterisedDocumentParser):
             raise CoordinationConflict("I7_UNSUPPORTED_PARSER")
     return MaterializedParser(parser, application.evidence)
+
+
+class RemoteDocumentParser:
+    name = "Independent document processing"
+    version = "1"
+    uses_remote_service = False
+    remote_multiformat = True
+    source_media_type = ""
+
+    def __init__(self, logging_group=None):
+        self.tempdir = Path(
+            tempfile.mkdtemp(prefix="remote-document-", dir=settings.SCRATCH_DIR),
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        shutil.rmtree(self.tempdir)
+
+    def configure(self, context):
+        return None
+
+    @property
+    def can_produce_archive(self):
+        return self.source_media_type not in {
+            "text/plain",
+            "text/csv",
+            "application/csv",
+            "text/markdown",
+        }
+
+    @property
+    def requires_pdf_rendition(self):
+        return (
+            self.source_media_type != "application/pdf"
+            and not self.source_media_type.startswith("image/")
+            and self.can_produce_archive
+        )
+
+    def parse(self, *args, **kwargs):
+        raise CoordinationConflict("REMOTE_RESULT_REQUIRED")
+
+
+def independent_parser_class(media):
+    class BoundRemoteDocumentParser(RemoteDocumentParser):
+        source_media_type = media
+
+    return BoundRemoteDocumentParser
+
+
+def remote_reprocess_parser_class(media):
+    application = _application.get()
+    if application is not None and ocr_general.is_multiformat(application.attempt):
+        if media != ocr_general.input_media_type(application.attempt):
+            raise CoordinationConflict("GENERAL_INPUT_BINDING")
+        return independent_parser_class(media)
+    return None
 
 
 def reprocess_before_write():

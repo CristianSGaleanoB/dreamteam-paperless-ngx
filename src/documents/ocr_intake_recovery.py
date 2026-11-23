@@ -1,7 +1,12 @@
 import base64
 import hashlib
+from datetime import timedelta
+from uuid import uuid4
 
+from celery import shared_task
+from celery.signals import task_failure
 from django.conf import settings
+from django.db import DatabaseError
 from django.db import transaction
 from django.utils import timezone
 
@@ -18,6 +23,237 @@ from documents.ocr_delivery_models import OcrDeliveryReceipt
 from documents.ocr_intake import COMPLETION_PROTOCOL
 from documents.ocr_intake import connector
 from documents.ocr_intake import require_default_database
+from documents.ocr_intake_continuation import COMPLETE_PROTOCOL
+from documents.ocr_intake_continuation import PROTOCOL
+from documents.ocr_intake_continuation import binding
+from documents.ocr_intake_continuation import owner_inactive
+from documents.ocr_intake_continuation import recovery_disposition
+from documents.ocr_intake_continuation import run_continuation
+
+
+@shared_task(name="documents.ocr_intake_recovery.observe_interrupted_intakes")
+def observe_interrupted_intakes():
+    changed = _observe_intakes()
+    schedule_recoveries()
+    return changed
+
+
+def _held(row, reason):
+    from documents.ocr_backend import event
+
+    if row.evidence.get("automatic_recovery_hold") == reason:
+        return
+    row.evidence = {**row.evidence, "automatic_recovery_hold": reason}
+    row.save(update_fields=["evidence"])
+    event(
+        "ocr.intake.recovery.held",
+        backend="remote",
+        cohort="i8-g4-upload",
+        attempt=row.attempt,
+        intake_id=str(row.pk),
+        reason=reason,
+    )
+
+
+def schedule_recoveries():
+    environment = getattr(settings, "OCR_I8_ENVIRONMENT", "")
+    if not settings.OCR_G1_ENABLED or not environment:
+        return 0
+    require_default_database()
+    budget = settings.CELERY_TASK_TIME_LIMIT
+    if type(budget) is not int or budget <= 0:
+        raise CoordinationConflict("I8_WORKER_BUDGET_REQUIRED")
+    rows = OcrIntake.objects.filter(
+        ingress_key__startswith=f"consume:{environment}:",
+        state__in=["outcome_unknown", "ready", "recovery_required"],
+    )
+    scheduled = 0
+    for intake_id in rows.values_list("pk", flat=True).iterator():
+        with transaction.atomic():
+            row = OcrIntake.objects.select_for_update().get(pk=intake_id)
+            if row.state not in {"outcome_unknown", "ready", "recovery_required"}:
+                continue
+            from documents import ocr_intake_pending
+
+            pending = row.mutation_id is None
+            if pending and (
+                type(settings.OCR_I7_WAIT_SECONDS) is not int
+                or settings.OCR_I7_WAIT_SECONDS <= 0
+            ):
+                _held(row, "wait_budget_required")
+                continue
+            disposition = (
+                ocr_intake_pending.recovery_disposition(row)
+                if pending
+                else recovery_disposition(row)
+            )
+            if disposition not in {"pre_effects", "complete", "awaiting_outcome"}:
+                _held(row, disposition)
+                continue
+            delivery = row.evidence.get("recovery_delivery", {})
+            now = timezone.now()
+            last_send = delivery.get("last_send")
+            retry_interval = (
+                min(budget, settings.OCR_I7_WAIT_SECONDS) if pending else budget
+            )
+            if last_send is not None and now < timezone.datetime.fromisoformat(
+                last_send,
+            ) + timedelta(seconds=retry_interval):
+                continue
+            ticket = delivery.get("ticket") if not delivery.get("claimed") else None
+            ticket = ticket or str(uuid4())
+            row.evidence = {
+                **row.evidence,
+                "recovery_delivery": {
+                    "ticket": ticket,
+                    "last_send": now.isoformat(),
+                    "claimed": False,
+                },
+            }
+            row.evidence.pop("automatic_recovery_hold", None)
+            row.save(update_fields=["evidence"])
+        try:
+            recover_intake.apply_async(
+                args=[str(intake_id), ticket],
+                task_id=f"i8-recovery-{ticket}",
+                retry=False,
+                time_limit=budget,
+            )
+        except Exception:
+            with transaction.atomic():
+                row = OcrIntake.objects.select_for_update().get(pk=intake_id)
+                if row.evidence.get("recovery_delivery", {}).get("ticket") == ticket:
+                    _held(row, "publication_unknown")
+        scheduled += 1
+    return scheduled
+
+
+@shared_task(name="documents.ocr_intake_recovery.recover_intake")
+def recover_intake(intake_id, ticket):
+    from documents.ocr_intake import authorize
+
+    environment = getattr(settings, "OCR_I8_ENVIRONMENT", "")
+    if not settings.OCR_G1_ENABLED or not environment:
+        return "disabled"
+    require_default_database()
+    row = OcrIntake.objects.get(pk=intake_id)
+    if not row.ingress_key.startswith(f"consume:{environment}:"):
+        return "foreign_environment"
+    if row.state == "applied":
+        return "applied"
+    if row.evidence.get("recovery_delivery", {}).get("ticket") != ticket:
+        return "stale_delivery"
+    try:
+        authorize(row)
+        if row.mutation_id is None:
+            from documents.ocr_intake_pending import prepare_continuation
+
+            if not prepare_continuation(row, ticket):
+                from documents.ocr_intake_pending import (
+                    recovery_disposition as pending_disposition,
+                )
+
+                row.refresh_from_db()
+                return (
+                    "pending"
+                    if pending_disposition(row) == "awaiting_outcome"
+                    else "held"
+                )
+            row.refresh_from_db()
+        if recovery_disposition(row) == "complete":
+            reconcile_intake(
+                row.pk,
+                row.mutation_id,
+                operator_user_id=row.initiator_pk,
+                reference=f"automatic:i8-pre-effect-1:{ticket}",
+            )
+            return "applied"
+        return run_continuation(row, ticket)
+    except (CoordinationConflict, OSError, ValueError, KeyError, TypeError) as error:
+        with transaction.atomic():
+            row = OcrIntake.objects.select_for_update().get(pk=intake_id)
+            if row.state == "applied":
+                return "applied"
+            _held(
+                row,
+                str(error)
+                if isinstance(error, CoordinationConflict)
+                else "checkpoint_unavailable",
+            )
+        return "held"
+
+
+def _observe_intakes(task_id=None, *, failed=False):
+    environment = getattr(settings, "OCR_I8_ENVIRONMENT", "")
+    if not settings.OCR_G1_ENABLED or not environment:
+        return 0
+    require_default_database()
+    budget = settings.CELERY_TASK_TIME_LIMIT
+    if type(budget) is not int or budget <= 0:
+        raise CoordinationConflict("I8_WORKER_BUDGET_REQUIRED")
+    rows = OcrIntake.objects.filter(
+        ingress_key__startswith=f"consume:{environment}:",
+        state__in=["waiting", "ready", "applying", "bound"],
+    )
+    if task_id is not None:
+        rows = rows.filter(ingress_key=f"consume:{environment}:{task_id}")
+    changed = 0
+    for intake_id in rows.values_list("pk", flat=True).iterator():
+        with transaction.atomic():
+            row = OcrIntake.objects.select_for_update().get(pk=intake_id)
+            if row.state not in {"waiting", "ready", "applying", "bound"}:
+                continue
+            mutation = row.mutation
+            if failed and row.evidence.get("continuation", {}).get("epoch", 0) > 0:
+                continue
+            now = timezone.now()
+            started = mutation.started_at if mutation else row.created_at
+            stopped = mutation is not None and proven_stopped(
+                mutation.evidence.get("process"),
+            )
+            if not failed and not stopped and started > now - timedelta(seconds=budget):
+                continue
+            reason = (
+                "worker_failure"
+                if failed
+                else "owner_stopped"
+                if stopped
+                else "worker_budget_elapsed"
+            )
+            row.state = (
+                "outcome_unknown" if row.state == "waiting" else "recovery_required"
+            )
+            row.evidence = {
+                **row.evidence,
+                "interruption": {
+                    "reason": reason,
+                    "observed_at": now.isoformat(),
+                    "owner_token": str(row.mutation_id) if row.mutation_id else None,
+                },
+            }
+            row.save(update_fields=["state", "evidence"])
+            changed += 1
+    return changed
+
+
+def observe_failed_intake(sender=None, task_id=None, **kwargs):
+    if (
+        task_id is None
+        or getattr(sender, "name", None) != "documents.tasks.consume_file"
+    ):
+        return
+    try:
+        _observe_intakes(str(task_id), failed=True)
+    except DatabaseError:
+        return
+
+
+def register_observer():
+    task_failure.connect(
+        observe_failed_intake,
+        weak=False,
+        dispatch_uid="ocr-i8-interruption",
+    )
 
 
 def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
@@ -25,12 +261,37 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
     require_default_database()
     store = CoordinationStore()
     row = OcrIntake.objects.get(pk=intake_id)
-    if row.canonical_pk is None:
-        raise CoordinationConflict("I8_UNBOUND_EFFECTS_REMAIN_HELD")
+    witness = row.mutation.evidence.get("i8_completion", {}) if row.mutation_id else {}
+    canonical_pk = row.canonical_pk
+    restoring_binding = canonical_pk is None
+    if restoring_binding or witness.get("protocol") == COMPLETE_PROTOCOL:
+        proof = row.evidence.get("continuation", {})
+        completion = witness.get("completion", {})
+        if (
+            proof.get("protocol") != PROTOCOL
+            or proof.get("phase") != "effects_started"
+            or witness.get("protocol") != COMPLETE_PROTOCOL
+            or witness.get("binding") != binding(row)
+            or witness.get("owner_token") != str(owner_token)
+            or row.evidence.get("completion", completion) != completion
+            or witness.get("checkpoint_digest") != proof.get("checkpoint_digest")
+            or witness.get("epoch") != proof.get("epoch")
+            or witness.get("canonical_version")
+            != f"row:{completion.get('canonical_pk')}:index:root"
+            or (
+                not restoring_binding and canonical_pk != completion.get("canonical_pk")
+            )
+        ):
+            raise CoordinationConflict("I8_UNBOUND_EFFECTS_REMAIN_HELD")
+        canonical_pk = completion["canonical_pk"]
     with transaction.atomic():
-        target = store._targets([row.canonical_pk])[0]
+        target = store._targets([canonical_pk])[0]
         row = OcrIntake.objects.select_for_update().get(pk=intake_id)
-        document = store._eligible(row.canonical_pk, operator_user_id)
+        document = store._eligible(
+            canonical_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(row.attempt),
+        )
         if (
             row.state not in {"bound", "recovery_required"}
             or row.mutation_id != owner_token
@@ -40,9 +301,13 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
         target.admission_frozen = True
         target.save(update_fields=["admission_frozen"])
     with transaction.atomic():
-        target = store._targets([row.canonical_pk])[0]
+        target = store._targets([canonical_pk])[0]
         row = OcrIntake.objects.select_for_update().get(pk=intake_id)
-        store._eligible(row.canonical_pk, operator_user_id)
+        store._eligible(
+            canonical_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(row.attempt),
+        )
         if (
             row.state not in {"bound", "recovery_required"}
             or row.mutation_id != owner_token
@@ -51,20 +316,21 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
             raise CoordinationConflict("I8_RECOVERY_OWNER_MISMATCH")
         snapshot = row.evidence
         mutation = OcrMutation.objects.get(pk=owner_token)
-        completion = snapshot.get("completion", {})
+        completion = snapshot.get("completion", witness.get("completion", {}))
         if (
             snapshot.get("receipt_incident")
             or completion.get("protocol") != COMPLETION_PROTOCOL
             or completion.get("continuation_complete") is not True
             or completion.get("parser_cleanup_finished") is not True
-            or not proven_stopped(mutation.evidence.get("process"))
+            or not owner_inactive(row)
             or completion.get("process") != mutation.evidence.get("process")
             or mutation.roots != [target.pk]
             or mutation.generations != {str(target.pk): target.generation}
             or mutation.state not in {"owned", "recovery_required"}
             or target.generation >= MAXIMUM_GENERATION
-            or completion.get("canonical_pk") != row.canonical_pk
-            or snapshot.get("commit_marker") != "Bound"
+            or completion.get("canonical_pk") != canonical_pk
+            or snapshot.get("commit_marker", "Bound" if restoring_binding else None)
+            != "Bound"
         ):
             raise CoordinationConflict("I8_RECOVERY_COMPLETION_PROOF_REQUIRED")
     result = connector().materialize(row.request_id)
@@ -82,11 +348,15 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
         else base64.b64decode(result["working_archive"], validate=True)
     )
     with transaction.atomic():
-        target = store._targets([row.canonical_pk])[0]
+        target = store._targets([canonical_pk])[0]
         row = OcrIntake.objects.select_for_update().get(pk=intake_id)
         attempt = OcrDeliveryAttempt.objects.select_for_update().get(pk=row.request_id)
         mutation = OcrMutation.objects.select_for_update().get(pk=owner_token)
-        document = store._eligible(row.canonical_pk, operator_user_id)
+        document = store._eligible(
+            canonical_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(row.attempt),
+        )
         receipt = OcrDeliveryReceipt.objects.get(
             attempt=attempt,
             disposition="received",
@@ -95,13 +365,20 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
 
         if (
             row.evidence != snapshot
+            or row.canonical_pk != (None if restoring_binding else canonical_pk)
             or row.mutation_id != owner_token
             or target.owner_token != owner_token
             or mutation.state not in {"owned", "recovery_required"}
-            or not proven_stopped(mutation.evidence.get("process"))
+            or not owner_inactive(row)
+            or (witness and mutation.evidence.get("i8_completion") != witness)
             or mutation.generations != {str(target.pk): target.generation}
             or document.owner_id != row.initiator_pk
             or document.page_count != (completion.get("page_count") if general else 1)
+            or (general and "page_count" not in completion)
+            or (
+                general
+                and not ocr_general.canonical_page_count_valid(document, row.attempt)
+            )
             or document.content != result["text"]
             or result["request_id"] != str(row.request_id)
             or result["generation"] != row.generation
@@ -138,8 +415,18 @@ def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
             "recorded_at": timezone.now().isoformat(),
         }
         row.state = "applied"
-        row.evidence = {**row.evidence, "recovery": recovery}
-        row.save(update_fields=["state", "evidence"])
+        if restoring_binding:
+            row.canonical_pk = canonical_pk
+            row.canonical_version = witness["canonical_version"]
+        row.evidence = {
+            **row.evidence,
+            "recovery": recovery,
+            "completion": completion,
+            "commit_marker": "Bound",
+        }
+        row.save(
+            update_fields=["state", "evidence", "canonical_pk", "canonical_version"],
+        )
         store._complete([target], mutation, {"i8_recovery": recovery})
         return {
             "intake_id": str(row.pk),

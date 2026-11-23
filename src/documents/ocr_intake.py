@@ -45,9 +45,11 @@ from documents.ocr_delivery_models import OcrDeliveryAttempt
 from documents.ocr_delivery_models import OcrDeliveryReceipt
 from documents.ocr_g5_connector import G5DjangoConnector
 from documents.ocr_g5_connector import G5ReceiptStore
+from documents.ocr_g5_connector import RemoteOcrFailed
 from documents.ocr_g5_connector import _digest
 from documents.ocr_g5_connector import _json
 from documents.ocr_g5_connector import configured_connector
+from documents.ocr_g5_connector import raise_for_failed_outcome
 from documents.ocr_reprocess_connector import eligible_options
 
 _intake = ContextVar("ocr_intake", default=None)
@@ -137,7 +139,16 @@ def allocate(task_id, input_doc, overrides):
                 "input_sha256": digest,
                 "original_path": str(path),
                 "initiator_pk": overrides.owner_id,
-                "evidence": {"general_ocr": True} if ocr_general.enabled() else {},
+                "evidence": {
+                    "general_ocr": True,
+                    **(
+                        {"input_profile": settings.OCR_SERVICE_PROFILE}
+                        if ocr_general.document_enabled()
+                        else {}
+                    ),
+                }
+                if ocr_general.enabled()
+                else {},
             },
         )
         intake = OcrIntake.objects.select_for_update().get(pk=intake.pk)
@@ -259,6 +270,7 @@ class G4Connector(G5DjangoConnector):
                 "outcome": receipt.body,
             },
         )
+        raise_for_failed_outcome(result, attempt, receipt)
         if result.get("status") != "materialized":
             raise CoordinationConflict("I8_MATERIALIZATION_REJECTED")
         return result["result"]
@@ -286,7 +298,7 @@ def connector():
     )
 
 
-def register(intake, content, *, snapshot=None):
+def register(intake, content, *, snapshot=None, media_type="application/pdf"):
     general = intake.evidence.get("general_ocr", False)
     maximum = settings.OCR_GENERAL_MAXIMUM_INPUT_BYTES if general else 10485760
     if general and not isinstance(snapshot, str):
@@ -301,6 +313,8 @@ def register(intake, content, *, snapshot=None):
         content,
         holder_id="acl-obligation",
         maximum_input_bytes=maximum,
+        media_type=media_type,
+        profile=intake.evidence.get("input_profile", "general-document"),
     )
     with transaction.atomic():
         intake = OcrIntake.objects.select_for_update().get(pk=intake.pk)
@@ -335,7 +349,13 @@ def register(intake, content, *, snapshot=None):
             correlation_id=intent["context"]["correlation_id"],
             request_body=raw,
             request_fingerprint=_digest(raw),
-            route_revision=ocr_general.INTAKE_ROUTE if general else "i8-g4-upload-v1",
+            route_revision=ocr_general.MULTIFORMAT_INTAKE_ROUTE
+            if intake.evidence.get("input_profile") == ocr_general.MULTIFORMAT_PROFILE
+            else ocr_general.DOCUMENT_INTAKE_ROUTE
+            if intake.evidence.get("input_profile") == ocr_general.DOCUMENT_PROFILE
+            else ocr_general.INTAKE_ROUTE
+            if general
+            else "i8-g4-upload-v1",
         )
         intake.attempt = attempt
         intake.state = "waiting"
@@ -343,13 +363,44 @@ def register(intake, content, *, snapshot=None):
         return intake
 
 
-def materialize(intake):
+def raise_for_publication_rejection(intake, transport):
+    with transaction.atomic():
+        row = OcrIntake.objects.select_for_update().get(pk=intake.pk)
+        attempt = OcrDeliveryAttempt.objects.select_for_update().get(pk=row.attempt_id)
+        proof = transport.store.definitive_rejection(attempt)
+        if (
+            not isinstance(proof, dict)
+            or row.mutation_id is not None
+            or row.canonical_pk is not None
+        ):
+            return
+        if row.state not in {"waiting", "outcome_unknown", "quarantined"}:
+            return
+        if row.state != "quarantined":
+            attempt = transport.store.hold(
+                attempt.pk,
+                revision=attempt.revision,
+                reason="PUBLICATION_REJECTED",
+            )
+            row.state = "quarantined"
+            row.evidence = {
+                **row.evidence,
+                "publication_failure": proof,
+                "automatic_recovery_hold": "publication_rejected",
+            }
+            row.save(update_fields=["state", "evidence"])
+    raise CoordinationConflict("OCR_PUBLICATION_REJECTED:" + proof["safe_code"])
+
+
+def materialize(intake, *, wait_for_result=True):
     transport = connector()
+    raise_for_publication_rejection(intake, transport)
     deadline = time.monotonic() + settings.OCR_I7_WAIT_SECONDS
     for _ in range(transport.maximum_sends):
         if transport.dispatch(intake.request_id) in {"confirmed", "held", "rejected"}:
             break
-    while time.monotonic() < deadline:
+    raise_for_publication_rejection(intake, transport)
+    while not wait_for_result or time.monotonic() < deadline:
         intake.refresh_from_db()
         if intake.state == "ready":
             return intake
@@ -366,7 +417,35 @@ def materialize(intake):
             "body_digest": receipt.body_digest,
         }
         if confirmed or transport.receive(intake.request_id) == "acknowledged":
-            result = transport.materialize(intake.request_id)
+            try:
+                result = transport.materialize(intake.request_id)
+            except RemoteOcrFailed as error:
+                with transaction.atomic():
+                    row = OcrIntake.objects.select_for_update().get(pk=intake.pk)
+                    if (
+                        row.state not in {"waiting", "outcome_unknown"}
+                        or row.mutation_id is not None
+                    ):
+                        raise CoordinationConflict("I8_INTAKE_CLOSED") from None
+                    row.state = "recovery_required"
+                    row.evidence = {
+                        **row.evidence,
+                        "remote_failure": error.failure,
+                        "automatic_recovery_hold": "remote_failed",
+                    }
+                    row.save(update_fields=["state", "evidence"])
+                event(
+                    "ocr.remote.failed",
+                    backend="remote",
+                    cohort="i8",
+                    attempt=intake.attempt,
+                    safe_code=error.failure["safe_code"],
+                    failure_category=error.failure["category"],
+                    retryable=error.failure["retryable"],
+                    fallback_decision="blocked",
+                    level=logging.ERROR,
+                )
+                raise
             general = ocr_general.is_general(intake.attempt)
             archive = (
                 ocr_general.checked_result(
@@ -432,6 +511,18 @@ def materialize(intake):
                             "archive_intent": ocr_general.archive_intent(
                                 intake.attempt,
                             ),
+                            "archive_required": ocr_general.archive_required(
+                                intake.attempt,
+                            ),
+                            **(
+                                {
+                                    "input_media_type": ocr_general.input_media_type(
+                                        intake.attempt,
+                                    ),
+                                }
+                                if ocr_general.is_document(intake.attempt)
+                                else {}
+                            ),
                         }
                         if general
                         else {}
@@ -439,10 +530,23 @@ def materialize(intake):
                     "receipt_id": receipt.pk,
                     "receipt_digest": receipt.body_digest,
                     "options_digest": result["options_digest"],
+                    **ocr_general.multiformat_evidence(intake.attempt, result),
                 }
                 intake.state = "ready"
                 intake.save(update_fields=["state", "evidence"])
+                event(
+                    "ocr.remote.materialized",
+                    backend="remote",
+                    cohort="i8",
+                    attempt=intake.attempt,
+                    receipt_id=receipt.pk,
+                    text_bytes=len(text.encode()),
+                    text_sha256=intake.evidence["text_digest"],
+                    archive_bytes=intake.evidence["archive_bytes"],
+                )
                 return intake
+        if not wait_for_result:
+            return None
         time.sleep(min(0.1, max(0, deadline - time.monotonic())))
     OcrIntake.objects.filter(pk=intake.pk, state="waiting").update(
         state="outcome_unknown",
@@ -455,14 +559,46 @@ class IntakeParser(MaterializedParser):
         return getattr(self.borrowed, name)
 
 
+def remote_intake_parser_class(media):
+    current = _intake.get()
+    if current is None:
+        return None
+    intake, stack = current
+    if (
+        intake.evidence.get("input_profile") != ocr_general.MULTIFORMAT_PROFILE
+        or intake.state == "excluded"
+    ):
+        return None
+    if media not in ocr_general.input_media_types(
+        profile=ocr_general.MULTIFORMAT_PROFILE,
+    ):
+        raise CoordinationConflict("OCR_UNSUPPORTED_CAPABILITY")
+    if intake.attempt_id is None:
+        try:
+            check_remote_available(connector)
+        except RemoteUnavailableBeforeAdmission:
+            exclude_to_legacy(intake, stack, unavailable=True)
+            intake.state = "excluded"
+            return None
+    from documents.ocr_application import independent_parser_class
+
+    return independent_parser_class(media)
+
+
 def is_supported_intake(consumer, parser, produce_archive, intake):
     from paperless.parsers.tesseract import RasterisedDocumentParser
 
     general = intake.evidence.get("general_ocr", False)
     return not (
         (not general and not produce_archive)
-        or not isinstance(parser, RasterisedDocumentParser)
-        or consumer.input_doc.mime_type != "application/pdf"
+        or (
+            not isinstance(parser, RasterisedDocumentParser)
+            and intake.evidence.get("input_profile") != ocr_general.MULTIFORMAT_PROFILE
+        )
+        or consumer.input_doc.mime_type
+        not in ocr_general.input_media_types(
+            profile=intake.evidence.get("input_profile", "general-pdf"),
+        )
         or (not general and not eligible_options())
         or consumer.metadata.owner_id != intake.initiator_pk
         or consumer.metadata.remote_ocr
@@ -472,7 +608,7 @@ def is_supported_intake(consumer, parser, produce_archive, intake):
     )
 
 
-def exclude_to_legacy(intake, stack, *, unavailable=False):
+def exclude_to_legacy(intake, stack, *, unavailable=False, reason="unsupported"):
     with transaction.atomic():
         row = OcrIntake.objects.select_for_update().get(pk=intake.pk)
         if row.attempt_id is not None or row.state != "allocated":
@@ -480,9 +616,7 @@ def exclude_to_legacy(intake, stack, *, unavailable=False):
         row.state = "excluded"
         row.evidence = {
             **row.evidence,
-            "i9_legacy_reason": "pre_admission_unavailable"
-            if unavailable
-            else "unsupported",
+            "i9_legacy_reason": "pre_admission_unavailable" if unavailable else reason,
         }
         row.save(update_fields=["state", "evidence"])
     from documents.ocr_writer_hooks import legacy_intake_scope
@@ -495,7 +629,11 @@ def exclude_to_legacy(intake, stack, *, unavailable=False):
             generation=intake.generation,
         )
     else:
-        selected("legacy", "i8-g4-upload", "unsupported_capability")
+        selected(
+            "legacy",
+            "i8-g4-upload",
+            "unsupported_capability" if reason == "unsupported" else reason,
+        )
 
 
 def parser_for_intake(consumer, parser, produce_archive):
@@ -503,22 +641,59 @@ def parser_for_intake(consumer, parser, produce_archive):
     if current is None:
         return parser
     intake, stack = current
+    from documents import ocr_intake_continuation as continuation
+
+    if continuation.resuming():
+        return continuation.resume_parser(intake, stack, consumer, parser)
+    if intake.state == "excluded" and intake.attempt_id is None:
+        return parser
     eligible = is_supported_intake(consumer, parser, produce_archive, intake)
     if intake.attempt_id is None and not eligible:
-        exclude_to_legacy(intake, stack)
+        from paperless.parsers.tesseract import RasterisedDocumentParser
+
+        if intake.evidence.get("general_ocr") and (
+            intake.evidence.get("input_profile") == ocr_general.MULTIFORMAT_PROFILE
+            or isinstance(
+                parser,
+                RasterisedDocumentParser,
+            )
+        ):
+            raise CoordinationConflict("OCR_UNSUPPORTED_CAPABILITY")
+        exclude_to_legacy(
+            intake,
+            stack,
+            reason="non_ocr_processing"
+            if intake.evidence.get("general_ocr")
+            else "unsupported",
+        )
         return parser
     if not eligible:
         raise CoordinationConflict("I8_INPUT_CHANGED")
     if intake.attempt_id is None:
         try:
-            check_remote_available(connector)
+            if getattr(parser, "remote_multiformat", False) is not True:
+                check_remote_available(connector)
         except RemoteUnavailableBeforeAdmission:
             exclude_to_legacy(intake, stack, unavailable=True)
             return parser
         from paperless.config import OcrConfig
 
         snapshot = (
-            ocr_general.options_snapshot(OcrConfig(), produce_archive)
+            (
+                ocr_general.multiformat_snapshot(
+                    consumer.input_doc.mime_type,
+                    consumer.filename
+                    if hasattr(consumer, "filename")
+                    else consumer.working_copy.name,
+                )
+                if intake.evidence.get("input_profile")
+                == ocr_general.MULTIFORMAT_PROFILE
+                else ocr_general.options_snapshot(
+                    OcrConfig(),
+                    produce_archive,
+                    profile=intake.evidence.get("input_profile", "general-pdf"),
+                )
+            )
             if intake.evidence.get("general_ocr")
             else None
         )
@@ -530,7 +705,12 @@ def parser_for_intake(consumer, parser, produce_archive):
             if intake.evidence.get("general_ocr")
             else consumer.working_copy.read_bytes()
         )
-        intake = register(intake, content, snapshot=snapshot)
+        intake = register(
+            intake,
+            content,
+            snapshot=snapshot,
+            media_type=consumer.input_doc.mime_type,
+        )
         selected("remote", "i8-g4-upload", "eligible", attempt=intake.attempt)
         event(
             "ocr.remote.started",
@@ -539,6 +719,9 @@ def parser_for_intake(consumer, parser, produce_archive):
             attempt=intake.attempt,
             recovery_state=intake.state,
         )
+    from documents.ocr_intake_pending import capture_waiter
+
+    capture_waiter(intake, consumer, stack)
     if intake.state != "ready":
         intake = materialize(intake)
     load_materialization(intake)
@@ -547,12 +730,13 @@ def parser_for_intake(consumer, parser, produce_archive):
         and produce_archive != intake.evidence["archive_intent"]
     ):
         raise CoordinationConflict("GENERAL_ARCHIVE_POLICY_CHANGED")
+    token = uuid4()
+    proof = continuation.capture_checkpoint(intake, consumer, token)
     with transaction.atomic():
         intake = OcrIntake.objects.select_for_update().get(pk=intake.pk)
         if intake.state != "ready" or intake.mutation_id is not None:
             raise CoordinationConflict("I8_ALREADY_CLAIMED")
         authorize(intake)
-        token = uuid4()
         OcrMutation.objects.create(
             token=token,
             roots=[],
@@ -562,7 +746,8 @@ def parser_for_intake(consumer, parser, produce_archive):
         )
         intake.mutation_id = token
         intake.state = "applying"
-        intake.save(update_fields=["mutation", "state"])
+        intake.evidence = {**intake.evidence, "continuation": proof}
+        intake.save(update_fields=["mutation", "state", "evidence"])
     stack.enter_context(mutation_scope([], kind="remote-intake", token=token))
     _intake.set((intake, stack))
     return IntakeParser(parser, intake.evidence)
@@ -575,9 +760,27 @@ def before_write():
     intake, _ = current
     if intake.mutation_id is not None:
         load_materialization(intake)
-        OcrIntake.objects.filter(pk=intake.pk, state="applying").update(
-            evidence={**intake.evidence, "effects_started": True},
-        )
+        with transaction.atomic():
+            row = OcrIntake.objects.select_for_update().get(pk=intake.pk)
+            if (
+                row.state != "applying"
+                or _current.get() is None
+                or _current.get().token != row.mutation_id
+                or row.mutation.evidence.get("process") != process_identity()
+            ):
+                raise CoordinationConflict("I8_BINDING_OWNER")
+            proof = row.evidence.get("continuation")
+            row.evidence = {**row.evidence, "effects_started": True}
+            if proof is not None:
+                from documents.ocr_intake_continuation import PROTOCOL
+
+                if (
+                    proof.get("protocol") != PROTOCOL
+                    or proof.get("phase") != "pre_effects"
+                ):
+                    raise CoordinationConflict("I8_CHECKPOINT_PHASE")
+                row.evidence["continuation"] = {**proof, "phase": "effects_started"}
+            row.save(update_fields=["evidence"])
         intake.refresh_from_db()
 
 
@@ -594,6 +797,10 @@ def creation_transaction():
         row.state != "applying"
         or row.canonical_pk is not None
         or _current.get().token != row.mutation_id
+        or (
+            row.evidence.get("continuation") is not None
+            and row.mutation.evidence.get("process") != process_identity()
+        )
     ):
         raise CoordinationConflict("I8_BINDING_OWNER")
     authorize(row)
@@ -641,7 +848,7 @@ def complete(intake, result):
         or (not evidence.get("general_ocr") and document.page_count != 1)
         or (
             evidence.get("general_ocr")
-            and (document.page_count is None or document.page_count < 1)
+            and not ocr_general.canonical_page_count_valid(document, intake.attempt)
         )
     ):
         raise CoordinationConflict("I8_CANONICAL_VERIFICATION")
@@ -665,6 +872,29 @@ def complete(intake, result):
             raise CoordinationConflict("I8_BINDING_OWNER")
         row.evidence = {**row.evidence, "completion": completion}
         row.save(update_fields=["evidence"])
+        from documents.ocr_intake_continuation import COMPLETE_PROTOCOL
+        from documents.ocr_intake_continuation import PROTOCOL
+        from documents.ocr_intake_continuation import binding
+
+        if row.evidence.get("continuation", {}).get("protocol") == PROTOCOL:
+            mutation = OcrMutation.objects.select_for_update().get(pk=row.mutation_id)
+            if mutation.evidence.get("process") != completion["process"]:
+                raise CoordinationConflict("I8_BINDING_OWNER")
+            mutation.evidence = {
+                **mutation.evidence,
+                "i8_completion": {
+                    "protocol": COMPLETE_PROTOCOL,
+                    "binding": binding(row),
+                    "completion": completion,
+                    "canonical_version": row.canonical_version,
+                    "owner_token": str(row.mutation_id),
+                    "checkpoint_digest": row.evidence["continuation"][
+                        "checkpoint_digest"
+                    ],
+                    "epoch": row.evidence["continuation"]["epoch"],
+                },
+            }
+            mutation.save(update_fields=["evidence"])
     finish(intake.pk)
 
 
@@ -730,6 +960,8 @@ def intake_task(function):
             return {"document_id": intake.canonical_pk}
         if intake.state == "duplicate":
             return intake.evidence["duplicate_result"]
+        if intake.state == "quarantined" and intake.evidence.get("publication_failure"):
+            raise_for_publication_rejection(intake, connector())
         if intake.state in {"applying", "bound", "recovery_required", "quarantined"}:
             retained(
                 intake.attempt,
@@ -739,6 +971,9 @@ def intake_task(function):
             )
             raise CoordinationConflict("I8_RECOVERY_REQUIRED")
         with ExitStack() as stack:
+            from documents.ocr_intake_continuation import release_owner
+
+            stack.callback(release_owner, intake.pk)
             state = _intake.set((intake, stack))
             try:
                 result = function(self, input_doc, overrides)

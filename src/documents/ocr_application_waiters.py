@@ -73,13 +73,12 @@ def proven_stopped(process):
     except ValueError:
         return False
     current = process_identity()
-    if (
-        process.get("host") != current["host"]
-        or process.get("pid_namespace") != current["pid_namespace"]
-    ):
+    if process.get("host") != current["host"]:
         return False
     if process.get("boot_id") != current["boot_id"]:
         return True
+    if process.get("pid_namespace") != current["pid_namespace"]:
+        return False
     path = Path("/proc") / str(int(process["pid"])) / "stat"
     try:
         start = path.read_text().rsplit(")", 1)[1].split()[19]

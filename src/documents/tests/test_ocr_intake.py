@@ -91,6 +91,201 @@ def test_provisional_receipt_is_stable_without_document_reservation(upload):
     assert first.pk != other.pk
 
 
+@pytest.mark.parametrize("restart", [False, True])
+def test_proven_prepublication_rejection_closes_intake_without_waiting_or_recovery(
+    upload,
+    monkeypatch,
+    restart,
+):
+    from documents import ocr_intake
+    from documents import ocr_intake_pending
+    from documents.ocr_intake_recovery import schedule_recoveries
+
+    doc, metadata, _ = upload
+    intake = register(
+        allocate("task-one", doc, metadata),
+        doc.original_file.read_bytes(),
+    )
+    client = Mock()
+    client.call.return_value = {"status": "rejected", "safe_code": "INPUT_CONTENT"}
+    transport = G4Connector(
+        G4ReceiptStore(CATALOG),
+        client,
+        enabled=True,
+        maximum_sends=1,
+    )
+    if restart:
+        assert transport.dispatch(intake.request_id) == "rejected"
+        transport = G4Connector(
+            G4ReceiptStore(CATALOG),
+            client,
+            enabled=True,
+            maximum_sends=1,
+        )
+    monkeypatch.setattr(ocr_intake, "connector", lambda: transport)
+    monkeypatch.setattr(
+        ocr_intake.time,
+        "sleep",
+        Mock(side_effect=AssertionError("must not wait")),
+    )
+    for _ in range(2):
+        with pytest.raises(
+            CoordinationConflict,
+            match="OCR_PUBLICATION_REJECTED:INPUT_CONTENT",
+        ):
+            ocr_intake.materialize(intake)
+    intake.refresh_from_db()
+    assert intake.state == "quarantined"
+    assert intake.evidence["publication_failure"]["safe_code"] == "INPUT_CONTENT"
+    assert intake.evidence.get("remote_failure") is None
+    assert intake.evidence["automatic_recovery_hold"] == "publication_rejected"
+    assert intake.mutation_id is intake.canonical_pk is None
+    assert ocr_intake_pending.recovery_disposition(intake) == "publication_rejected"
+    sender = Mock()
+    monkeypatch.setattr(
+        "documents.ocr_intake_recovery.recover_intake.apply_async",
+        sender,
+    )
+    assert schedule_recoveries() == 0
+    sender.assert_not_called()
+    assert client.call.call_count == 1
+    assert OcrDeliveryReceipt.objects.count() == Document.objects.count() == 0
+
+    @intake_task
+    def repeated_task(*args):
+        pytest.fail("rejected intake must not repeat the consumer")
+
+    with pytest.raises(
+        CoordinationConflict,
+        match="OCR_PUBLICATION_REJECTED:INPUT_CONTENT",
+    ):
+        repeated_task(
+            SimpleNamespace(request=SimpleNamespace(id="task-one")),
+            doc,
+            metadata,
+        )
+    assert client.call.call_count == 1
+
+
+def test_prior_unknown_then_rejected_intake_keeps_pending_recovery(upload, monkeypatch):
+    from documents import ocr_intake
+
+    doc, metadata, _ = upload
+    intake = register(
+        allocate("task-one", doc, metadata),
+        doc.original_file.read_bytes(),
+    )
+    client = Mock()
+    client.call.side_effect = TimeoutError
+    transport = G4Connector(G4ReceiptStore(CATALOG), client, enabled=True)
+    assert transport.dispatch(intake.request_id) == "unknown"
+    client.call.side_effect = None
+    client.call.return_value = {"status": "rejected", "safe_code": "INPUT_CONTENT"}
+    transport.receive = Mock(return_value="none")
+    monkeypatch.setattr(ocr_intake, "connector", lambda: transport)
+    assert ocr_intake.materialize(intake, wait_for_result=False) is None
+    intake.refresh_from_db()
+    assert intake.state == "waiting"
+    assert "publication_failure" not in intake.evidence
+    assert intake.attempt.ever_unknown
+    transport.receive.assert_called_once_with(intake.request_id)
+
+
+@pytest.mark.parametrize("seconds", [15, 120])
+def test_configured_execution_budget_is_saved_once_and_not_rewritten_on_retry(
+    upload,
+    settings,
+    seconds,
+):
+    doc, metadata, _ = upload
+    settings.OCR_I7_EXECUTION_DEADLINE_SECONDS = seconds
+    intake = register(
+        allocate("task-one", doc, metadata),
+        doc.original_file.read_bytes(),
+    )
+    saved = intake.attempt.request_body
+    assert json.loads(saved)["deadline_seconds"] == seconds
+    settings.OCR_I7_EXECUTION_DEADLINE_SECONDS = 120 if seconds == 15 else 15
+    repeated = register(intake, doc.original_file.read_bytes())
+    assert repeated.attempt.request_body == saved
+    assert repeated.generation == intake.generation
+    assert OcrDeliveryAttempt.objects.count() == 1
+
+
+@pytest.mark.parametrize("retryable", [False, True])
+def test_committed_remote_failure_is_retained_before_canonical_work_without_materialization_http_error(
+    upload,
+    monkeypatch,
+    retryable,
+):
+    from documents import ocr_intake
+    from documents.ocr_intake_continuation import recovery_disposition
+    from documents.ocr_intake_recovery import schedule_recoveries
+
+    doc, metadata, _ = upload
+    intake = register(
+        allocate("task-one", doc, metadata),
+        doc.original_file.read_bytes(),
+    )
+    intent = json.loads(intake.attempt.request_body)
+    outcome = {
+        "event_id": str(uuid4()),
+        "event_type": "OcrFailed",
+        "options_digest": "a" * 64,
+        "payload": {
+            "category": "processing_failed" if retryable else "deadline_exceeded",
+            "safe_code": "OCR_ENGINE_UNAVAILABLE"
+            if retryable
+            else "OCR_DEADLINE_EXCEEDED",
+            "retryable": retryable,
+        },
+    }
+    raw = json.dumps(outcome)
+    delivery = candidate() | {
+        "body": raw,
+        "body_digest": hashlib.sha256(raw.encode()).hexdigest(),
+        "event_id": outcome["event_id"],
+    }
+    receipt = G4ReceiptStore(CATALOG).commit_candidate(intake.attempt, delivery)
+    failure = {
+        "request_id": str(intake.request_id),
+        "generation": intake.generation,
+        "receipt_id": receipt.pk,
+        "receipt_digest": receipt.body_digest,
+        "input_digest": intake.input_sha256,
+        "options_digest": outcome["options_digest"],
+        **outcome["payload"],
+    }
+    client = Mock()
+    client.call.return_value = {"status": "failed", "failure": failure}
+    transport = G4Connector(G4ReceiptStore(CATALOG), client, enabled=True)
+    transport.dispatch = Mock(return_value="confirmed")
+    monkeypatch.setattr(ocr_intake, "connector", lambda: transport)
+    intake.evidence["receipt_confirmation"] = {
+        "receipt_id": receipt.pk,
+        "body_digest": receipt.body_digest,
+    }
+    intake.save(update_fields=["evidence"])
+    with pytest.raises(CoordinationConflict, match=outcome["payload"]["safe_code"]):
+        ocr_intake.materialize(intake)
+    intake.refresh_from_db()
+    assert intake.state == "recovery_required"
+    assert intake.evidence["remote_failure"] == failure
+    assert recovery_disposition(intake) == "remote_failed"
+    sender = Mock()
+    monkeypatch.setattr(
+        "documents.ocr_intake_recovery.recover_intake.apply_async",
+        sender,
+    )
+    assert schedule_recoveries() == 0
+    sender.assert_not_called()
+    assert intake.mutation_id is None and intake.canonical_pk is None
+    assert Document.objects.count() == OcrMutation.objects.count() == 0
+    assert OcrDeliveryReceipt.objects.get(pk=receipt.pk).body == raw
+    assert json.loads(intake.attempt.request_body) == intent
+    client.call.assert_called_once()
+
+
 @pytest.mark.parametrize("change", ["bytes", "owner", "path", "channel"])
 def test_reused_ingress_with_changed_binding_is_rejected(upload, change):
     doc, metadata, _ = upload
