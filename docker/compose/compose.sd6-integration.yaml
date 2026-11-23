@@ -1,0 +1,71 @@
+# Optional connection to an independently running sd6-ocr-dev project.
+# This file never changes sd6-ocr-local or creates replacement OCR infrastructure.
+services:
+  webserver:
+    labels: {com.sd6.mode: integrated}
+    env_file:
+      - path: ${SD6_CONNECTOR_ENV_FILE:?Run integrate.sh}
+        required: true
+    environment:
+      PAPERLESS_TIKA_ENABLED: 'false'
+    volumes:
+      - type: bind
+        source: ${SD6_CONNECTOR_SECRET_ROOT:?Run integrate.sh}
+        target: /run/sd6-connector
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../../specs/ocr-migration-design/contracts
+        target: /opt/ocr-contracts
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_ARTIFACT_ROOT:?Supply generated OCR artifacts}
+        target: /var/ocr-artifacts
+        bind: {create_host_path: false}
+    networks: [default, connector, ocr-iam]
+    depends_on:
+      acl: {condition: service_started}
+  acl:
+    labels:
+      com.sd6.state: ${SD6_DEV_STATE:?Run setup.sh}
+      com.sd6.use: development-only
+    build:
+      context: ../../..
+      dockerfile: paperless-ngx/PaperlessAcl/Dockerfile
+    image: sd6-paperless-dev/acl:local
+    user: '1654:1654'
+    env_file:
+      - path: ${SD6_ACL_ENV_FILE:?Run integrate.sh}
+        required: true
+    environment:
+      Acl__G5__Runtime__MultiformatEngineDigest: ${SD6_MULTIFORMAT_MANIFEST_SHA256:?Build OCR first}
+    volumes:
+      - type: bind
+        source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/acl
+        target: /run/ocr-acl
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_ARTIFACT_ROOT:?Supply generated OCR artifacts}
+        target: /var/ocr-artifacts
+        bind: {create_host_path: false}
+    networks: [connector, ocr-g5, ocr-iam]
+networks:
+  connector:
+    internal: true
+    labels:
+      com.sd6.state: ${SD6_DEV_STATE:?Run setup.sh}
+      com.sd6.use: development-only
+  ocr-g5: {external: true, name: sd6-ocr-dev_g5}
+  ocr-iam: {external: true, name: sd6-ocr-dev_iam}
