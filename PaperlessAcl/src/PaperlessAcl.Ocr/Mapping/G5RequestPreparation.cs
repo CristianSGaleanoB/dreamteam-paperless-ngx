@@ -15,10 +15,12 @@ public sealed record G5RequestContext(
 public sealed class G5RequestPreparation(G5Contracts contracts)
 {
     public const string GeneralOptionsProtocol = "paperless-ocr-options/1";
+    public const string DocumentOptionsProtocol = "paperless-ocr-options/2";
+    public const string MultiformatOptionsProtocol = "paperless-ocr-options/3";
 
     public static bool IsGeneralOptions(JsonElement value) => value.ValueKind == JsonValueKind.Object &&
         value.TryGetProperty("protocol", out var protocol) && protocol.ValueKind == JsonValueKind.String &&
-        protocol.GetString() == GeneralOptionsProtocol;
+        protocol.GetString() is GeneralOptionsProtocol or DocumentOptionsProtocol or MultiformatOptionsProtocol;
 
     /// <summary>Translates resolved Django settings into a pinned service snapshot. The caller
     /// owns archive intent; profile and engine identity are supplied by the existing ACL runtime.</summary>
@@ -27,7 +29,9 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
         using var parsed = JsonDocument.Parse(JsonCanonicalization.Canonicalize(supplied));
         if (!IsGeneralOptions(parsed.RootElement)) return contracts.ReadSnapshot(supplied);
         var root = parsed.RootElement;
-        if (root.EnumerateObject().Count() != 3 || !root.TryGetProperty("effective_options", out var rawOptions) ||
+        var multiformat = root.GetProperty("protocol").GetString() == MultiformatOptionsProtocol;
+        var documentInput = multiformat || root.GetProperty("protocol").GetString() == DocumentOptionsProtocol;
+        if (root.EnumerateObject().Count() != (multiformat ? 4 : 3) || !root.TryGetProperty("effective_options", out var rawOptions) ||
             rawOptions.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("archive_intent", out var archive) || archive.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new ContractException("GENERAL_OPTIONS");
@@ -38,11 +42,23 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
         var snapshot = JsonSerializer.Serialize(new
         {
             digest_algorithm = "sha256-jcs/1",
-            profile = new { id = G5Contracts.GeneralProfileId, revision = 1, semantic_digest = contracts.GeneralProfileDigest },
-            engine_manifest = new { algorithm = "sha256", digest = contracts.EngineDigest },
+            profile = new
+            {
+                id = documentInput ? G5Contracts.DocumentProfileId : G5Contracts.GeneralProfileId,
+                revision = multiformat ? 2 : 1,
+                semantic_digest = multiformat ? contracts.MultiformatProfileDigest : documentInput ? contracts.DocumentProfileDigest : contracts.GeneralProfileDigest
+            },
+            engine_manifest = new { algorithm = "sha256", digest = multiformat ? contracts.MultiformatEngineDigest : contracts.EngineDigest },
             effective_options = options,
             required_outputs = new { text = true, archive_intent = archive.GetBoolean() }
         });
+        if (multiformat)
+        {
+            if (!root.TryGetProperty("document_options", out var documentOptions)) throw new ContractException("GENERAL_OPTIONS");
+            var value = JsonNode.Parse(snapshot)!.AsObject();
+            value["document_options"] = JsonNode.Parse(documentOptions.GetRawText());
+            snapshot = value.ToJsonString();
+        }
         return contracts.ReadSnapshot(snapshot);
     }
 
@@ -56,14 +72,15 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
         var snapshot = ResolveSnapshot(resolvedSnapshot);
         using var options = JsonDocument.Parse(snapshot.CanonicalJson);
         var general = G5Contracts.IsGeneralSnapshot(options.RootElement);
-        contracts.VerifyArtifact(inputArtifact, stagedInput, general ? G5Contracts.GeneralSchemaId : G5Contracts.SchemaId);
-        if (general) G5Contracts.ValidatePdfInput(stagedInput);
+        var schema = G5Contracts.SchemaForSnapshot(options.RootElement);
+        contracts.VerifyArtifact(inputArtifact, stagedInput, schema);
+        if (general) contracts.ValidateInputContent(inputArtifact, stagedInput, schema);
         var intake = context.DocumentId.StartsWith("intake:", StringComparison.Ordinal);
         var raw = JsonSerializer.Serialize(new
         {
             event_type = "DocumentReceived",
-            event_version = general ? 4 : intake ? 3 : 2,
-            schema_id = general ? G5Contracts.GeneralSchemaId : intake ? G5Contracts.IntakeSchemaId : G5Contracts.SchemaId,
+            event_version = G5Contracts.EventVersion(schema),
+            schema_id = schema,
             event_id = context.EventId,
             request_id = context.RequestId,
             correlation_id = context.CorrelationId,

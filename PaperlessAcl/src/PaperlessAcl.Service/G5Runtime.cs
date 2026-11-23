@@ -11,6 +11,7 @@ public sealed class G5RuntimeOptions
 {
     public string CatalogRoot { get; set; } = "";
     public string EngineDigest { get; set; } = "";
+    public string MultiformatEngineDigest { get; set; } = "";
     public string ArtifactRoot { get; set; } = "";
     public string BrokerHost { get; set; } = "";
     public int BrokerPort { get; set; }
@@ -36,7 +37,7 @@ public sealed class G5RuntimeOptions
 
     public bool IsValid() => Path.IsPathFullyQualified(CatalogRoot) && Path.IsPathFullyQualified(ArtifactRoot) &&
         ArtifactRoot != Path.GetPathRoot(ArtifactRoot) && Directory.Exists(CatalogRoot) && Directory.Exists(ArtifactRoot) &&
-        EngineDigest.Length == 64 && BrokerHost.Length > 0 && BrokerPort is > 0 and <= 65535 && BrokerUser.Length > 0 &&
+        (MultiformatEngineDigest.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(MultiformatEngineDigest, "\\A[a-f0-9]{64}\\z")) && EngineDigest.Length == 64 && BrokerHost.Length > 0 && BrokerPort is > 0 and <= 65535 && BrokerUser.Length > 0 &&
         File.Exists(BrokerPasswordFile) && File.Exists(CertificateAuthorityFile) && File.Exists(SigningKeyFile) &&
         File.Exists(RegistryFile) && RegistryDigest.Length == 64 && KeyId.Length > 0 && Environment.Length > 0 &&
         RequestStream.Length > 0 && OutcomeStream.Length > 0 && RequestStream != OutcomeStream && OutcomeGroup.Length > 0 &&
@@ -54,7 +55,7 @@ public static class G5Runtime
         services.AddSingleton(sp =>
         {
             var o = sp.GetRequiredService<IOptions<G5RuntimeOptions>>().Value;
-            return new G5Contracts(o.CatalogRoot, o.EngineDigest);
+            return new G5Contracts(o.CatalogRoot, o.EngineDigest, string.IsNullOrEmpty(o.MultiformatEngineDigest) ? null : o.MultiformatEngineDigest);
         });
         services.AddSingleton<G5FileArtifacts>();
         services.AddSingleton<IG5ConnectorArtifacts>(sp => sp.GetRequiredService<G5FileArtifacts>());

@@ -56,6 +56,26 @@ public sealed class G5FileArtifactsTests : IDisposable
         new G5Contracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64)));
 
     [Fact]
+    public async Task DocumentJpegUsesItsVersionedDescriptorAndRetainsHeldInputIntegrity()
+    {
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v4.json")));
+        var bytes = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
+        File.WriteAllBytes(Blob, bytes);
+        var input = JsonNode.Parse(vector.RootElement.GetProperty("request").GetProperty("payload").GetProperty("input").GetRawText())!;
+        input["artifact_id"] = artifactId;
+        var intent = Intent() with
+        {
+            Snapshot = vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText(),
+            Input = JsonSerializer.SerializeToElement(input)
+        };
+        Assert.Equal(bytes, await GeneralReader(bytes.Length).ReadInputAsync(intent, default));
+        bytes[10] ^= 1;
+        File.WriteAllBytes(Blob, bytes);
+        Assert.Equal("ARTIFACT_INTEGRITY", (await Assert.ThrowsAsync<ContractException>(() =>
+            GeneralReader(bytes.Length).ReadInputAsync(intent, default))).Code);
+    }
+
+    [Fact]
     public async Task GeneralInputLargerThanDemoLimitUsesConfiguredBudgetAndRetainsIntegrity()
     {
         var bytes = GeneralPdfFixture.Create(paddingBytes: 10 * 1024 * 1024);

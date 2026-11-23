@@ -35,7 +35,13 @@ public sealed class G5FileArtifacts(IOptions<G5RuntimeOptions> settings, G5Contr
         {
             using var snapshot = JsonDocument.Parse(intent.Snapshot);
             var general = G5Contracts.IsGeneralSnapshot(snapshot.RootElement) || G5RequestPreparation.IsGeneralOptions(snapshot.RootElement);
-            if (general) new G5RequestPreparation(contracts).ResolveSnapshot(intent.Snapshot);
+            var schema = G5Contracts.SchemaId;
+            if (general)
+            {
+                var resolved = new G5RequestPreparation(contracts).ResolveSnapshot(intent.Snapshot);
+                using var canonicalSnapshot = JsonDocument.Parse(resolved.CanonicalJson);
+                schema = G5Contracts.SchemaForSnapshot(canonicalSnapshot.RootElement);
+            }
             var request = CanonicalId(intent.Context.RequestId);
             var id = CanonicalId(descriptor.GetProperty("artifact_id").GetString()!);
             if (descriptor.GetProperty("role").GetString() != role) throw new ContractException("ARTIFACT_ROLE");
@@ -65,8 +71,8 @@ public sealed class G5FileArtifacts(IOptions<G5RuntimeOptions> settings, G5Contr
             if (stream.Length != length) throw new ContractException("ARTIFACT_INTEGRITY");
             var bytes = new byte[(int)length];
             await stream.ReadExactlyAsync(bytes, ct);
-            contracts.VerifyArtifact(descriptor, bytes, general ? G5Contracts.GeneralSchemaId : G5Contracts.SchemaId);
-            if (general && role == "processing_input") G5Contracts.ValidatePdfInput(bytes);
+            contracts.VerifyArtifact(descriptor, bytes, schema);
+            if (general && role == "processing_input") contracts.ValidateInputContent(descriptor, bytes, schema);
             return bytes;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)

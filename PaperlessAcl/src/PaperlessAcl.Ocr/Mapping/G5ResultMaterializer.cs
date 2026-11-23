@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PaperlessAcl.Contracts;
 using PaperlessAcl.Ocr.Infrastructure.G5;
 
@@ -12,7 +13,8 @@ public interface IG5MaterializationArtifacts
 }
 
 public sealed record G5MaterializedResult(string RequestId, long Generation, long ReceiptId,
-    string ReceiptDigest, string InputDigest, string OptionsDigest, string Text, byte[]? WorkingArchive);
+    string ReceiptDigest, string InputDigest, string OptionsDigest, string Text, byte[]? WorkingArchive,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentExtraction? Extraction = null);
 
 /// <summary>Checks a Django-committed authoritative receipt and its held artifacts.
 /// The returned bytes grant no application authority; Django must still claim the
@@ -49,7 +51,9 @@ public sealed class G5ResultMaterializer(G5Contracts contracts, IG5Materializati
             ? await Read(payload.GetProperty("archive").GetProperty("artifact"), "working_archive") : null;
         ct.ThrowIfCancellationRequested();
         return new(intent.Context.RequestId, intent.Context.AttemptGeneration, receipt.ReceiptId,
-            receipt.BodyDigest, inputDigest, completed.GetProperty("options_digest").GetString()!, text, archive);
+            receipt.BodyDigest, inputDigest, completed.GetProperty("options_digest").GetString()!, text, archive,
+            completed.GetProperty("schema_id").GetString() == G5Contracts.MultiformatSchemaId
+                ? DocumentExtraction.Read(payload.GetProperty("extraction"), archive is not null) : null);
 
         async Task<byte[]> Read(JsonElement descriptor, string role)
         {

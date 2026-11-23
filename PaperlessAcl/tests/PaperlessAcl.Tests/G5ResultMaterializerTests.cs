@@ -50,6 +50,36 @@ public sealed class G5ResultMaterializerTests
     private G5ResultMaterializer Subject() => new(contracts, artifacts);
 
     [Fact]
+    public async Task DocumentJpegReceiptMaterializesExistingTextAndPdfOutputsWithOriginalInputBinding()
+    {
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v4.json")));
+        var bytes = Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!);
+        var descriptor = JsonNode.Parse(artifacts.Add("processing_input", bytes).GetRawText())!;
+        descriptor["media_type"] = "image/jpeg";
+        var input = JsonSerializer.SerializeToElement(descriptor);
+        var documentIntent = intent with { Snapshot = vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText(), Input = input };
+        var request = new G5RequestPreparation(contracts).Prepare(documentIntent.Context, documentIntent.Snapshot, input, bytes, 120);
+        var completed = JsonNode.Parse(request)!;
+        completed["event_type"] = "OcrCompleted";
+        completed["event_id"] = receipt.EventId;
+        completed["causation_id"] = intent.Context.EventId;
+        completed["producer"] = "ocr-service";
+        completed["payload"] = new JsonObject
+        {
+            ["disposition"] = "processing_succeeded", ["processor_kind"] = "ocr",
+            ["text"] = new JsonObject { ["representation"] = "inline", ["value"] = "Invoice 12345" },
+            ["archive"] = new JsonObject { ["present"] = true, ["artifact"] =
+                JsonNode.Parse(artifacts.Add("working_archive", "%PDF-working output"u8.ToArray()).GetRawText()) }
+        };
+        var raw = contracts.Read(completed.ToJsonString());
+        var result = await Subject().MaterializeAsync(documentIntent, receipt with { BodyDigest = Digest(raw) }, raw);
+        Assert.Equal("Invoice 12345", result.Text);
+        Assert.NotNull(result.WorkingArchive);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), result.InputDigest);
+        Assert.Equal(new[] { "processing_input", "working_archive" }, artifacts.Reads);
+    }
+
+    [Fact]
     public async Task GeneralTextOnlyReceiptMaterializesWithoutReadingOrInventingAnArchive()
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v3.json")));
