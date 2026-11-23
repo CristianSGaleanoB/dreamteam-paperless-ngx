@@ -28,6 +28,7 @@ from documents.ocr_delivery import DeliveryConflict
 from documents.ocr_delivery_models import OcrDeliveryReceipt
 from documents.ocr_g5_connector import G5DjangoConnector
 from documents.ocr_g5_connector import configured_connector
+from documents.ocr_g5_connector import raise_for_failed_outcome
 from paperless.config import OcrConfig
 
 SCOPED_OPTIONS_ROUTE = "i7-reprocess-scoped-v2"
@@ -84,11 +85,27 @@ def _scoped_options_evidence(document, snapshot, snapshot_sha256, source_sha256)
 def validate_reprocess_options(application):
     attempt = application.attempt
     evidence = application.evidence
+    if ocr_general.is_multiformat(attempt):
+        document = CoordinationStore()._document(
+            application.selected_pk,
+            media_types=ocr_general.media_types_for_attempt(attempt),
+        )
+        intent = json.loads(attempt.request_body)
+        snapshot = json.loads(intent["snapshot"])
+        if (
+            ocr_general.resolved_archive_policy(document.mime_type, OcrConfig())
+            != snapshot["document_options"]["archive_policy"]
+        ):
+            raise CoordinationConflict("GENERAL_ARCHIVE_POLICY_CHANGED")
+        return
     if ocr_general.is_general(attempt):
         from documents.consumer import should_produce_archive
         from paperless.parsers.tesseract import RasterisedDocumentParser
 
-        document = CoordinationStore()._document(application.selected_pk)
+        document = CoordinationStore()._document(
+            application.selected_pk,
+            media_types=ocr_general.media_types_for_attempt(attempt),
+        )
         with RasterisedDocumentParser() as parser:
             expected = should_produce_archive(
                 parser,
@@ -163,6 +180,7 @@ def validate_reprocess_options(application):
 
 def admit_reprocess(document_ids, user, *, remote_ocr=False):
     general = ocr_general.enabled()
+    document_profile = ocr_general.document_enabled()
     scoped = getattr(settings, "OCR_I7_SCOPED_OPTIONS_ENABLED", False)
     if (
         not admission_enabled("OCR_I7_APPLICATION_ENABLED")
@@ -183,13 +201,31 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
     store = CoordinationStore()
     if general:
         try:
-            store._document(document_ids[0])
+            store._document(
+                document_ids[0],
+                media_types=ocr_general.input_media_types(),
+            )
         except CoordinationConflict as error:
             if str(error) != "G1_INELIGIBLE_ROOT":
                 raise
-            selected("legacy", "general-pdf-reprocess", "unsupported_target")
-            return {}
-    document = store._eligible(document_ids[0], user.pk)
+            from documents.models import Document
+            from paperless.parsers.tesseract import RasterisedDocumentParser
+
+            candidate = Document.objects.filter(pk=document_ids[0]).first()
+            if (
+                not ocr_general.multiformat_enabled()
+                and candidate is not None
+                and candidate.mime_type
+                not in RasterisedDocumentParser.supported_mime_types()
+            ):
+                selected("legacy", "general-reprocess", "non_ocr_processing")
+                return {}
+            raise CoordinationConflict("OCR_UNSUPPORTED_CAPABILITY") from error
+    document = store._eligible(
+        document_ids[0],
+        user.pk,
+        media_types=ocr_general.input_media_types() if general else None,
+    )
     token = store._begin([document.pk], kind="snapshot", advance=False, admission=True)
     registered = False
     try:
@@ -233,7 +269,12 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
                 settings.OCR_I7_SCOPED_SNAPSHOT_SHA256,
                 hashlib.sha256(content).hexdigest(),
             )
-        if general:
+        if ocr_general.multiformat_enabled():
+            snapshot = ocr_general.multiformat_snapshot(
+                document.mime_type,
+                document.original_filename or document.source_path.name,
+            )
+        elif general:
             from documents.consumer import should_produce_archive
             from paperless.parsers.tesseract import RasterisedDocumentParser
 
@@ -262,6 +303,8 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
             content,
             holder_id="acl-obligation",
             maximum_input_bytes=maximum,
+            media_type=document.mime_type,
+            profile=settings.OCR_SERVICE_PROFILE if general else "general-document",
         )
         generation = store.inspect(document.pk)["generation"] + 1
         intent = {
@@ -287,14 +330,24 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
             intent,
             user_id=user.pk,
             origin_reference=request_id,
-            route_revision=ocr_general.REPROCESS_ROUTE
+            route_revision=ocr_general.MULTIFORMAT_REPROCESS_ROUTE
+            if ocr_general.multiformat_enabled()
+            else ocr_general.DOCUMENT_REPROCESS_ROUTE
+            if document_profile
+            else ocr_general.REPROCESS_ROUTE
             if general
             else SCOPED_OPTIONS_ROUTE
             if scoped
             else "i7-reprocess-v2",
             snapshot_token=token,
             admission_evidence={
-                "runtime_admission": "general-pdf/1" if general else "g5-force-eng/1",
+                "runtime_admission": "general-document/2"
+                if ocr_general.multiformat_enabled()
+                else "general-document/1"
+                if document_profile
+                else "general-pdf/1"
+                if general
+                else "g5-force-eng/1",
                 **(
                     {"retained_archive": ocr_general.archive_state(document)}
                     if general
@@ -380,6 +433,7 @@ class G5ApplicationConnector(G5DjangoConnector):
                 "outcome": receipt.body,
             },
         )
+        raise_for_failed_outcome(response, attempt, receipt)
         if response.get("status") != "materialized":
             raise DeliveryConflict("I7_MATERIALIZATION_REJECTED")
         return response["result"]

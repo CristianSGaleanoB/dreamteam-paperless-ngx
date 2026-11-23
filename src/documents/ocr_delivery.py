@@ -400,6 +400,8 @@ def _finite(value, *, positive):
 
 def _metadata(attempt):
     value = attempt.recovery_metadata
+    if isinstance(value, dict) and "g5_publication" in value:
+        value = {key: item for key, item in value.items() if key != "g5_publication"}
     if isinstance(value, dict) and "i6_comparison" in value:
         evidence = value["i6_comparison"]
         if (
@@ -586,7 +588,10 @@ class DeliveryStore:
                 pk=request_id,
                 revision=revision,
             ).update(
-                recovery_metadata=requested.metadata(),
+                recovery_metadata={
+                    **attempt.recovery_metadata,
+                    **requested.metadata(),
+                },
                 revision=revision + 1,
                 ever_unknown=attempt.ever_unknown
                 or attempt.publisher_token is not None,
@@ -707,7 +712,13 @@ class DeliveryStore:
         return list(
             OcrDeliveryAttempt.objects.using(self.using)
             .filter(publication_state__in=states)
-            .filter(recovery_metadata={})
+            .filter(
+                Q(recovery_metadata={})
+                | Q(recovery_metadata__has_key="g5_publication"),
+            )
+            .exclude(recovery_metadata__has_key="recovery")
+            .exclude(recovery_metadata__has_key="local_selection")
+            .exclude(recovery_metadata__has_key="i6_comparison")
             .order_by("created_at", "request_id")[:limit],
         )
 

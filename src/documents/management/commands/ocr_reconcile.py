@@ -28,6 +28,7 @@ from documents.ocr_coordination import CoordinationStore
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_coordination_models import OcrIntake
 from documents.ocr_intake import require_default_database
+from documents.ocr_intake_continuation import recovery_disposition
 from documents.ocr_intake_recovery import reconcile_intake
 
 
@@ -101,6 +102,20 @@ class Command(BaseCommand):
                         if row.mutation_id
                         else None,
                         "completion_recorded": bool(row.evidence.get("completion")),
+                        "recovery_protocol": row.evidence.get("continuation", {}).get(
+                            "protocol",
+                        ),
+                        "recovery_phase": row.evidence.get("continuation", {}).get(
+                            "phase",
+                        ),
+                        "recovery_epoch": row.evidence.get("continuation", {}).get(
+                            "epoch",
+                        ),
+                        "recovery_disposition": recovery_disposition(row),
+                        "automatic_recovery_hold": row.evidence.get(
+                            "automatic_recovery_hold",
+                        ),
+                        "recovery_delivery": row.evidence.get("recovery_delivery"),
                     }
             except CoordinationConflict as error:
                 raise CommandError(str(error)) from None

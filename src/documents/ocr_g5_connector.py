@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import ssl
 from datetime import datetime
@@ -24,6 +25,7 @@ from django.db import connections
 from django.db import transaction
 from django.utils import timezone
 
+from documents.ocr_coordination import CoordinationConflict
 from documents.ocr_delivery import DeliveryConflict
 from documents.ocr_delivery import DeliveryStore
 from documents.ocr_delivery_models import OcrDeliveryAttempt
@@ -32,6 +34,70 @@ from documents.ocr_delivery_models import PublicationState
 from paperless.settings.parsers import get_bool_from_env
 from paperless.settings.parsers import get_float_from_env
 from paperless.settings.parsers import get_int_from_env
+
+logger = logging.getLogger("paperless.ocr.connector")
+_CONNECTOR_ERROR_CODES = frozenset(
+    {
+        "APPLICATION_OUTCOME_FAILED",
+        "APPLICATION_RECEIPT",
+        "ARTIFACT_IDENTITY",
+        "ARTIFACT_INTEGRITY",
+        "ARTIFACT_LINK",
+        "ARTIFACT_MISSING",
+        "ARTIFACT_REUSE",
+        "ARTIFACT_ROLE",
+        "ARTIFACT_SHAPE",
+        "ARTIFACT_SIZE",
+        "CAUSATION_BINDING",
+        "CONFLICTING_OUTCOME",
+        "CONNECTOR_HTTPS_REQUIRED",
+        "CONNECTOR_OPERATION_TIMEOUT",
+        "CONNECTOR_REQUEST",
+        "DUPLICATE_JSON_KEY",
+        "ENGINE_BINDING",
+        "EVENT_TOO_LARGE",
+        "GENERAL_OPTIONS",
+        "HOLD_REQUIRED",
+        "INPUT_BINDING",
+        "INPUT_CONTENT",
+        "JCS_NUMBER",
+        "JCS_TYPE",
+        "JCS_UNICODE",
+        "JCS_VALUE",
+        "LANGUAGE_OPTIONS",
+        "MALFORMED_EVENT",
+        "MATERIALIZATION_RESPONSE_LIMIT",
+        "NAMESPACE_CLOSED",
+        "OPTIONS_BINDING",
+        "OUTCOME_TYPE",
+        "OUTPUT_INTENT",
+        "PROFILE_BINDING",
+        "REPROCESS_CORRELATION",
+        "REPROCESS_REQUEST",
+        "RESULT_BINDING",
+        "SCHEMA_INVALID",
+        "SEND_RESERVATION",
+        "STALE_GENERATION",
+        "STALE_INPUT",
+        "TARGET_BINDING",
+        "TEXT_ENCODING",
+        "TEXT_NUL",
+        "UNSUPPORTED_PROFILE",
+    },
+)
+
+
+class G5ConnectorHttpError(HTTPError):
+    def __init__(self, status, safe_code):
+        self.safe_code = safe_code
+        super().__init__("", status, safe_code, None, None)
+
+
+def _diagnostic_identity(value):
+    try:
+        return str(UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        return "invalid"
 
 
 def _digest(raw):
@@ -42,7 +108,159 @@ def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+class RemoteOcrFailed(CoordinationConflict):
+    def __init__(self, failure):
+        self.failure = failure
+        super().__init__("OCR_REMOTE_FAILED:" + failure["safe_code"])
+
+
+def raise_for_failed_outcome(response, attempt, receipt):
+    if response.get("status") != "failed":
+        return
+    try:
+        outcome = json.loads(receipt.body)
+        intent = json.loads(attempt.request_body)
+        payload = outcome["payload"]
+        expected = {
+            "request_id": str(attempt.pk),
+            "generation": attempt.generation,
+            "receipt_id": receipt.pk,
+            "receipt_digest": receipt.body_digest,
+            "input_digest": intent["input"]["digest"],
+            "options_digest": outcome["options_digest"],
+            "category": payload["category"],
+            "safe_code": payload["safe_code"],
+            "retryable": payload["retryable"],
+        }
+        if (
+            receipt.disposition != "received"
+            or _digest(receipt.body) != receipt.body_digest
+            or outcome["event_type"] != "OcrFailed"
+            or str(receipt.event_id) != outcome["event_id"]
+            or response.get("failure") != expected
+            or payload["category"]
+            not in {
+                "invalid_input",
+                "unsupported_profile",
+                "processing_failed",
+                "deadline_exceeded",
+                "internal_failure",
+            }
+            or payload["safe_code"]
+            not in {
+                "OCR_INVALID_INPUT",
+                "OCR_UNSUPPORTED_PROFILE",
+                "OCR_ENGINE_UNAVAILABLE",
+                "OCR_INVALID_OUTPUT",
+                "OCR_ENGINE_FAILED",
+                "OCR_INTERNAL_ERROR",
+                "OCR_DEADLINE_EXCEEDED",
+            }
+            or type(payload["retryable"]) is not bool
+        ):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise CoordinationConflict("REMOTE_FAILURE_BINDING") from None
+    raise RemoteOcrFailed(expected)
+
+
 class G5ReceiptStore(DeliveryStore):
+    def record_dispatch(
+        self,
+        request_id,
+        *,
+        revision,
+        publisher_token,
+        outcome,
+        safe_code,
+    ):
+        with transaction.atomic(using=self.using):
+            before = self._locked(request_id, revision)
+            self._check_intent(before)
+            previous = before.recovery_metadata.get("g5_publication", {})
+            no_publication = (
+                outcome == "rejected"
+                and not before.ever_unknown
+                and not before.ever_confirmed
+                and (
+                    before.send_count == 1
+                    or (
+                        previous.get("no_publication") is True
+                        and previous.get("send_count") == before.send_count - 1
+                        and previous.get("request_fingerprint")
+                        == before.request_fingerprint
+                    )
+                )
+                and not self._has_receipt(before)
+            )
+            saved = self.record_publication(
+                request_id,
+                revision=revision,
+                publisher_token=publisher_token,
+                outcome="confirmed"
+                if OcrDeliveryReceipt.objects.using(self.using)
+                .filter(
+                    attempt=before,
+                    disposition="received",
+                )
+                .exists()
+                else outcome,
+            )
+            evidence = {
+                "version": 1,
+                "request_fingerprint": saved.request_fingerprint,
+                "reservation_revision": revision,
+                "publisher_token": str(publisher_token),
+                "send_count": saved.send_count,
+                "status": outcome,
+                "safe_code": safe_code,
+                "no_publication": no_publication,
+            }
+            rejection = (
+                dict(evidence)
+                if outcome == "rejected"
+                else previous.get("last_rejection")
+            )
+            if rejection is not None:
+                evidence["last_rejection"] = rejection
+            saved.recovery_metadata = {
+                **saved.recovery_metadata,
+                "g5_publication": evidence,
+            }
+            saved.save(using=self.using, update_fields=["recovery_metadata"])
+            return saved
+
+    def definitive_rejection(self, attempt):
+        self._check_intent(attempt)
+        proof = attempt.recovery_metadata.get("g5_publication", {})
+        if not isinstance(proof, dict):
+            return None
+        if (
+            proof.get("version") != 1
+            or proof.get("no_publication") is not True
+            or proof.get("status") != "rejected"
+            or proof.get("safe_code")
+            not in _CONNECTOR_ERROR_CODES | {"PUBLICATION_REJECTED"}
+            or proof.get("request_fingerprint") != attempt.request_fingerprint
+            or proof.get("send_count") != attempt.send_count
+            or type(proof.get("reservation_revision")) is not int
+            or not 0 < proof["reservation_revision"] < attempt.revision
+            or attempt.ever_unknown
+            or attempt.ever_confirmed
+            or attempt.publisher_token is not None
+            or attempt.publisher_expires_at is not None
+            or attempt.publication_state
+            not in {PublicationState.REJECTED, PublicationState.HELD}
+            or (
+                attempt.publication_state == PublicationState.HELD
+                and attempt.hold_reason
+                not in {"PUBLICATION_EXHAUSTED", "PUBLICATION_REJECTED"}
+            )
+            or self._has_receipt(attempt)
+        ):
+            return None
+        return proof
+
     def comparison_evidence(self, request_id, reference, report=None):
         with transaction.atomic(using=self.using):
             attempt = (
@@ -247,8 +465,18 @@ class G5DjangoConnector:
         self._ready()
         attempt = self.store.get(request_id)
         self.store._check_intent(attempt)
-        if attempt.ever_confirmed:
+        if (
+            attempt.ever_confirmed
+            or OcrDeliveryReceipt.objects.using(self.store.using)
+            .filter(
+                attempt=attempt,
+                disposition="received",
+            )
+            .exists()
+        ):
             return "confirmed"
+        if self.store.definitive_rejection(attempt) is not None:
+            return "rejected"
         if (
             attempt.send_count >= self.maximum_sends
             or attempt.publication_state == PublicationState.HELD
@@ -287,6 +515,7 @@ class G5DjangoConnector:
             "send_count": attempt.send_count,
             "lease_until": attempt.publisher_expires_at.isoformat(),
         }
+        safe_code = None
         try:
             response = self.client.call(
                 {
@@ -299,14 +528,39 @@ class G5DjangoConnector:
             outcome = response["status"]
             if outcome not in {"confirmed", "unknown", "rejected"}:
                 outcome = "unknown"
-        except Exception:
+            if outcome == "rejected":
+                code = response.get("safe_code")
+                safe_code = (
+                    code
+                    if isinstance(code, str) and code in _CONNECTOR_ERROR_CODES
+                    else "PUBLICATION_REJECTED"
+                )
+            elif outcome == "unknown":
+                safe_code = "PUBLICATION_UNKNOWN"
+        except Exception as error:
             outcome = "unknown"
-        saved = self.store.record_publication(
+            safe_code = (
+                error.safe_code
+                if isinstance(error, G5ConnectorHttpError)
+                else "CONNECTOR_CALL_FAILED"
+            )
+        saved = self.store.record_dispatch(
             attempt.pk,
             revision=attempt.revision,
             publisher_token=token,
             outcome=outcome,
+            safe_code=safe_code,
         )
+        if outcome != "confirmed":
+            logger.warning(
+                "OCR publication outcome: status=%s safe_code=%s request_id=%s correlation_id=%s revision=%s send_count=%s",
+                outcome,
+                safe_code,
+                saved.pk,
+                saved.correlation_id,
+                saved.revision,
+                saved.send_count,
+            )
         return saved.publication_state
 
     def receive(self, request_id):
@@ -421,11 +675,38 @@ class G5HttpClient:
                 "X-Correlation-ID": payload["intent"]["context"]["correlation_id"],
             },
         )
-        with self.opener.open(request, timeout=self.timeout) as response:
-            raw = response.read(self.maximum_response_bytes + 1)
-            if len(raw) > self.maximum_response_bytes:
-                raise ValueError("CONNECTOR_RESPONSE_SIZE")
-            return json.loads(raw)
+        try:
+            with self.opener.open(request, timeout=self.timeout) as response:
+                raw = response.read(self.maximum_response_bytes + 1)
+                if len(raw) > self.maximum_response_bytes:
+                    raise ValueError("CONNECTOR_RESPONSE_SIZE")
+                return json.loads(raw)
+        except HTTPError as error:
+            safe_code = "CONNECTOR_HTTP_ERROR"
+            try:
+                raw = error.read(1025)
+                detail = json.loads(raw) if len(raw) <= 1024 else None
+                code = detail.get("error") if isinstance(detail, dict) else None
+                if isinstance(code, str) and code in _CONNECTOR_ERROR_CODES:
+                    safe_code = code
+            except (ValueError, OSError):
+                pass
+            finally:
+                error.close()
+            operation = payload.get("operation")
+            if operation not in {"dispatch", "receive", "confirm", "materialize"}:
+                operation = "other"
+            context = payload["intent"]["context"]
+            logger.warning(
+                "OCR connector HTTP failure: operation=%s status=%s safe_code=%s "
+                "request_id=%s correlation_id=%s",
+                operation,
+                error.code,
+                safe_code,
+                _diagnostic_identity(context.get("request_id")),
+                _diagnostic_identity(context.get("correlation_id")),
+            )
+            raise G5ConnectorHttpError(error.code, safe_code) from None
 
 
 def configured_connector(store):

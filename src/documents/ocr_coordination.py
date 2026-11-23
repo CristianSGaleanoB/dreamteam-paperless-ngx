@@ -188,7 +188,7 @@ class CoordinationStore:
         mutation.evidence = {**mutation.evidence, **evidence}
         mutation.save(using=self.using)
 
-    def _document(self, document_id):
+    def _document(self, document_id, *, media_types=None):
         from documents.models import Document
 
         document = Document.objects.using(self.using).filter(pk=document_id).first()
@@ -199,15 +199,15 @@ class CoordinationStore:
             or Document.global_objects.using(self.using)
             .filter(root_document_id=document_id)
             .exists()
-            or document.mime_type != "application/pdf"
+            or document.mime_type not in (media_types or {"application/pdf"})
         ):
             raise CoordinationConflict("G1_INELIGIBLE_ROOT")
         return document
 
-    def _eligible(self, document_id, user_id):
+    def _eligible(self, document_id, user_id, *, media_types=None):
         from documents.permissions import permitted_document_ids
 
-        document = self._document(document_id)
+        document = self._document(document_id, media_types=media_types)
         user = User.objects.using(self.using).filter(pk=user_id, is_active=True).first()
         if (
             user is None
@@ -229,10 +229,13 @@ class CoordinationStore:
         snapshot_token=None,
         admission_evidence=None,
     ):
+        from documents import ocr_general
+
         context = intent["context"]
         if context["purpose"] != "authoritative" or not route_revision:
             raise CoordinationConflict("G1_AUTHORITATIVE_REQUIRED")
         document_id = int(context["document_id"])
+        media_types = ocr_general.media_types_for_intent(intent, route_revision)
         raw = json.dumps(intent, sort_keys=True, separators=(",", ":"), allow_nan=False)
         existing = (
             OcrApplication.objects.using(self.using)
@@ -256,7 +259,7 @@ class CoordinationStore:
                     raise CoordinationConflict("G1_INTENT_CONFLICT")
                 return existing
         if snapshot_token is None:
-            self._eligible(document_id, user_id)
+            self._eligible(document_id, user_id, media_types=media_types)
         token = snapshot_token or self._begin(
             [document_id],
             kind="snapshot",
@@ -264,7 +267,7 @@ class CoordinationStore:
             admission=True,
         )
         try:
-            document = self._eligible(document_id, user_id)
+            document = self._eligible(document_id, user_id, media_types=media_types)
             digest = source_digest(document.source_path)
             if digest != intent["input"]["digest"]:
                 raise CoordinationConflict("G1_SOURCE_CHANGED")
@@ -277,7 +280,7 @@ class CoordinationStore:
                     .get(pk=token)
                 )
                 self._owned(targets, mutation)
-                self._eligible(document_id, user_id)
+                self._eligible(document_id, user_id, media_types=media_types)
                 if target.admission_frozen or target.deleted:
                     raise CoordinationConflict("G1_ADMISSION_FROZEN")
                 generation = target.generation + 1
@@ -411,7 +414,13 @@ class CoordinationStore:
                 rejection = "G1_SUPERSEDED"
             else:
                 try:
-                    self._eligible(application.selected_pk, application.initiator_pk)
+                    from documents import ocr_general
+
+                    self._eligible(
+                        application.selected_pk,
+                        application.initiator_pk,
+                        media_types=ocr_general.media_types_for_attempt(attempt),
+                    )
                 except CoordinationConflict as error:
                     rejection = str(error)
             if rejection:
@@ -445,7 +454,10 @@ class CoordinationStore:
         if rejection:
             raise CoordinationConflict(rejection)
         try:
-            document = self._document(application.selected_pk)
+            document = self._document(
+                application.selected_pk,
+                media_types=ocr_general.media_types_for_attempt(attempt),
+            )
             if source_digest(document.source_path) != application.source_sha256:
                 raise CoordinationConflict("G1_SOURCE_CHANGED")
         except CoordinationConflict:

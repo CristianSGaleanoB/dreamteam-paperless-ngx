@@ -90,7 +90,11 @@ def _phase(mutation, disposition):
 
 def _verify_complete(store, application, mutation):
     evidence = mutation.evidence.get("continuation_evidence", {})
-    document = store._eligible(application.selected_pk, application.initiator_pk)
+    document = store._eligible(
+        application.selected_pk,
+        application.initiator_pk,
+        media_types=ocr_general.media_types_for_attempt(application.attempt),
+    )
     receipt = (
         OcrDeliveryReceipt.objects.using(store.using)
         .filter(
@@ -147,7 +151,11 @@ def reconcile_application(
     _reference(reference)
     store = CoordinationStore()
     with _locked(store, request_id, owner_token) as (target, application, mutation):
-        store._eligible(application.selected_pk, operator_user_id)
+        store._eligible(
+            application.selected_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(application.attempt),
+        )
         target.admission_frozen = True
         target.save(update_fields=["admission_frozen"])
     with _locked(store, request_id, owner_token) as (_, application, mutation):
@@ -156,14 +164,25 @@ def reconcile_application(
     if disposition == "confirm_complete":
         completion = _verify_complete(store, application, mutation)
     else:
-        document = store._document(application.selected_pk)
+        document = store._document(
+            application.selected_pk,
+            media_types=ocr_general.media_types_for_attempt(application.attempt),
+        )
         if source_digest(document.source_path) != application.source_sha256:
             raise CoordinationConflict("G1_RECOVERY_SOURCE_MISMATCH")
         completion = None
     with _locked(store, request_id, owner_token) as (target, application, mutation):
-        store._eligible(application.selected_pk, operator_user_id)
+        store._eligible(
+            application.selected_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(application.attempt),
+        )
         if completion is not None:
-            store._eligible(application.selected_pk, application.initiator_pk)
+            store._eligible(
+                application.selected_pk,
+                application.initiator_pk,
+                media_types=ocr_general.media_types_for_attempt(application.attempt),
+            )
         _phase(mutation, disposition)
         if mutation.evidence != snapshot or not target.admission_frozen:
             raise CoordinationConflict("G1_RECOVERY_EVIDENCE_CHANGED")
@@ -202,7 +221,18 @@ def resume_admission(root_pk, *, operator_user_id, reference):
     store = CoordinationStore()
     with transaction.atomic():
         target = store._targets([root_pk])[0]
-        store._eligible(root_pk, operator_user_id)
+        store._eligible(
+            root_pk,
+            operator_user_id,
+            media_types=ocr_general.input_media_types(
+                profile=ocr_general.MULTIFORMAT_PROFILE
+                if OcrApplication.objects.filter(
+                    target_id=root_pk,
+                    attempt__route_revision=ocr_general.MULTIFORMAT_REPROCESS_ROUTE,
+                ).exists()
+                else "general-document",
+            ),
+        )
         if (
             target.owner_token is not None
             or target.phase != "idle"
