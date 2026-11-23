@@ -17,6 +17,227 @@
 
 # Paperless-ngx
 
+## Capstone SD6 development
+
+Paperless has its **own Docker Compose environment**, `sd6-paperless-dev`, and
+does not require OCR Service to be cloned or running. Remote OCR is an optional
+connection to a separate `sd6-ocr-dev` project. The existing `sd6-ocr-local`
+deployment and all its private configuration, data and launchers are preserved.
+
+This onboarding is **IMPLEMENTED / static verification only**. Clean image builds,
+actual startup and synthetic remote OCR E2E remain **NOT VERIFIED**. Secret
+provisioning is a **Critical-review draft**, for local development only.
+
+### Prerequisites
+
+Use Linux (or a Linux WSL2 distribution), a rootful local Docker Engine, Docker
+Compose **2.38.2+**, Buildx, Python **3.10+** and Git. Optional OCR integration also
+needs OpenSSL **3+**, POSIX ACL utilities (`setfacl`/`getfacl`, Debian/Ubuntu package
+`acl`) and a filesystem supporting POSIX ACLs. Native Windows/macOS bind mounts,
+remote Docker, SELinux labels and rootless/user-remapped Docker are not qualified.
+The image builds its frontend and includes Django/Celery and legacy OCR dependencies;
+host Node, .NET, PostgreSQL and OCR engines are not required for the Docker procedure.
+
+Check Docker access, registry/package connectivity, disk space and memory before
+the first build (`docker compose version`, `docker buildx version`, `df -h`,
+`free -h`, `docker system df`). A measured clean-build resource minimum is pending.
+GitLab SSH access to this repository is also required.
+
+### Quick Start
+
+Select the SD6 delivery branch explicitly:
+
+```bash
+git clone --branch sprint-1 git@gitlab.com:jala-university1/cohort-3/ES.CSSD-365.GA.T2.26.M2/SC/dreamteam/paperless-ngx.git
+cd paperless-ngx
+
+./scripts/dev/setup.sh
+./scripts/dev/config.sh
+./scripts/dev/build.sh
+./scripts/dev/up.sh
+./scripts/dev/status.sh
+```
+
+No manual `.env`, password, certificate or host-directory preparation is needed.
+After a successful start and status check, open **[http://localhost:18000](http://localhost:18000)** and
+use the automatically initialized `admin` account. Read its generated credentials locally:
+
+```bash
+state=$(./scripts/dev/paths.sh)
+cat "$state/login.txt"
+```
+
+An independent clone can live anywhere. Sibling directories are required only for
+the existing ACL source build used by optional integration:
+
+```text
+any-directory/
+  paperless-ngx/
+  ocr-service/        # Optional; absent for standalone Paperless
+```
+
+### Generated configuration and startup
+
+The scripts resolve paths from their own location and also work when invoked by
+absolute path from another directory. They select
+`docker/compose/docker-compose.postgres-tika.yml` followed by
+`docker/compose/compose.sd6-dev.yaml`; no manual overlay selection is needed.
+The official PostgreSQL/Valkey/Tika/Gotenberg setup is reused with a local Django
+source build, generated passwords, named persistence and a loopback-only UI port.
+Standalone selection is `OCR_SERVICE_MICROSERVICE=false`.
+
+`setup` generates distinct cryptographic database, Django signing and initial-admin
+credentials, outside both repositories. It never reads, sources or replaces a
+repository `.env`. Defaults are under
+`${XDG_STATE_HOME:-$HOME/.local/state}/sd6/paperless-<checkout-path-hash>/`.
+`./scripts/dev/paths.sh` prints only that path. An explicit external absolute
+`SD6_PAPERLESS_DEV_STATE` may select another directory; retain the same setting
+for all commands. Keep that private directory together with its Docker volumes.
+Repeated preparation verifies existing files and permissions without changing
+credentials. Missing/changed inputs cause refusal, with no automatic replacement.
+
+`config` validates Compose without printing its resolved secrets. `build` prepares
+the Django image and pulls the four dependency images. `up` uses existing images
+without building, pulling or recreating existing containers. PostgreSQL initializes
+only an empty volume. The image's existing initialization applies Django migrations
+and creates the generated admin only if no admin already exists; no user reset is
+added here. See the existing [migration initialization](docker/rootfs/etc/s6-overlay/s6-rc.d/init-migrations/run)
+and [superuser command](src/documents/management/commands/manage_superuser.py).
+
+### Access, logs, stop and later starts
+
+Open **[http://localhost:18000](http://localhost:18000)**. The username is `admin`. Obtain the generated
+password locally from `login.txt` in the private state directory, for example:
+
+```bash
+state=$(./scripts/dev/paths.sh)
+cat "$state/login.txt"
+./scripts/dev/logs.sh         # Django/Celery; includes ACL after integration
+./scripts/dev/stop.sh         # Stop this project; keep all persistent data
+./scripts/dev/up.sh           # Normal later start; reuse configuration and images
+./scripts/dev/status.sh
+```
+
+`status` checks expected running/healthy containers and HTTP availability. After
+integration it also checks trusted ACL HTTPS readiness and the selected multiformat
+backend. That does not establish successful OCR or canonical receipt application.
+The logs wrapper suppresses generated 256-bit hexadecimal credentials (and public
+digests of the same shape); still keep application logs private. Rebuild explicitly
+after source changes. Applying a rebuilt image to an existing container needs a
+separately reviewed targeted recreation; ordinary `up` does not silently deploy it.
+
+### Optional remote OCR integration
+
+First clone `ocr-service` beside `paperless-ngx` and
+prepare/start OCR in its own project:
+
+```bash
+git clone --branch sprint-1 git@gitlab.com:jala-university1/cohort-3/ES.CSSD-365.GA.T2.26.M2/SC/dreamteam/ocr-service.git ../ocr-service
+../ocr-service/scripts/dev/setup.sh
+../ocr-service/scripts/dev/config.sh
+../ocr-service/scripts/dev/build.sh
+../ocr-service/scripts/dev/up.sh
+../ocr-service/scripts/dev/status.sh
+```
+
+Then, from `paperless-ngx/`, prepare the connection and explicitly select remote OCR:
+
+```bash
+./scripts/dev/setup.sh
+ocr_state=$(../ocr-service/scripts/dev/paths.sh)
+./scripts/dev/integrate.sh --ocr-state "$ocr_state"
+./scripts/dev/config.sh
+./scripts/dev/build.sh
+./scripts/dev/up-integrated.sh
+./scripts/dev/status.sh
+```
+
+`integrate` only generates private connector/ACL configuration. It requires the
+measured OCR manifest exported by `build.sh`; hand-entered pins are not installation
+inputs. It consumes the **explicit generated state path**, rather than either
+repository's private `.env`. The integration overlay adds the existing PaperlessAcl
+host to the Paperless project and joins the external `sd6-ocr-dev_g5` and
+`sd6-ocr-dev_iam` networks. It shares the required artifact directory, public CA,
+pinned trust registry and dedicated ACL credentials. No replacement OCR database,
+broker, Keycloak or converter is created by Paperless.
+Every later Paperless command rechecks the referenced OCR generated inputs and
+measured manifest/pin. Changed or missing inputs require review before reconnecting;
+they are never silently adopted.
+
+The G5/I8 contracts, machine clients/issuer/audiences/scopes, event signatures,
+TLS verification, event-only results, canonical permissions and retained-work
+recovery are unchanged. The existing integration defaults are rendered from
+[Django inventory](.env.example) and [ACL inventory](PaperlessAcl/.env.example).
+The direct source dependency on OCR's trust implementation exists only in the ACL
+build; it does not affect either standalone environment.
+
+`up-integrated` starts missing dependencies/ACL without recreation, then **explicitly
+recreates only this development project's webserver** to attach its networks and
+select `general-multiformat`. Finish/quiesce standalone imports and stop Paperless
+before that step if it is already running. The same image starts its existing
+workers/scheduler. Subsequent `up.sh` reuses the connected containers. These commands
+never target `sd6-ocr-local` or the original Paperless installation.
+
+Use synthetic documents only. Upload through this local UI, then correlate the
+G5/I8 request, OCR job/outbox, signed result, durable receipt and canonical document;
+check text/archive/thumbnail and duplicates. Backend readiness alone is not proof
+of that flow. This E2E qualification is pending. For an orderly stop:
+
+```bash
+./scripts/dev/stop.sh
+../ocr-service/scripts/dev/stop.sh
+```
+
+### Troubleshooting and configuration ownership
+
+- Port 18000 occupied: startup fails with a clear error and leaves the existing
+  owner untouched. The historical `sd6-ocr-local` deployment uses that port on this
+  host. There is no automatic port change. To choose another port for a fresh
+  development environment, set the existing override before setup:
+
+  ```bash
+  export SD6_WEB_PORT=18010
+  ./scripts/dev/setup.sh
+  ./scripts/dev/config.sh
+  ./scripts/dev/build.sh
+  ./scripts/dev/up.sh
+  ./scripts/dev/status.sh
+  ```
+
+  The selected port is saved; generated URLs, login instructions, standalone and
+  integrated Compose, conflict checks and status probes use it consistently.
+  Existing generated state keeps its saved port and credentials. To select a
+  different port without changing that state, also set `SD6_PAPERLESS_DEV_STATE`
+  to a new external directory before setup. Do not edit private generated files.
+- Missing images: complete `build.sh`. No automatic build occurs during ordinary start.
+- Docker permission/build/download error: check daemon access, disk space and registry
+  connectivity. Resolved private configuration is suppressed in error output.
+- Incomplete setup or changed private input: inspect and back up the external state.
+  Do not reset volumes, regenerate database passwords or overwrite `.env` to repair it.
+- Integration requires missing networks/pin: start OCR with its own scripts and complete
+  its measured build first. Both environments must use the same local Docker daemon.
+- TLS/authentication failure: check clocks, one-year development certificate/trust
+  validity, state/volume pairing and permissions. Do not disable authentication or
+  certificate validation. Credential/certificate rotation requires reviewed handling.
+- `setfacl` fails in a restricted UID namespace: run preparation on the Docker host
+  with the documented UID mapping; never grant world-read access to private keys.
+- Existing project resources belong to another checkout: use their owning state;
+  scripts refuse adoption. State-path labels keep separate clones from accidentally
+  taking over persistent resources.
+
+Root and ACL `.env.example` files are public integration inventories with empty
+secrets; they are not complete standalone runtime configuration. The generated
+external files are the new development procedure. Existing manual deployment
+runbooks remain for their existing targets. The upstream installation directions
+below describe upstream Paperless, not this Capstone setup.
+The [scenario-specific variable inventory](specs/dev-onboarding-environment-audit.csv)
+records generated values, defaults and manual-deployment-only settings without secrets.
+
+See [onboarding evidence and remaining gates](specs/dev-onboarding-verification.md).
+No protected OCR documentation, application source, contract or private `.env` is
+modified by this onboarding. Production use, runtime acceptance and Critical security
+review remain separate human decisions.
+
 Paperless-ngx is a document management system that transforms your physical documents into a searchable online archive so you can keep, well, _less paper_.
 
 Paperless-ngx is the official successor to the original [Paperless](https://github.com/the-paperless-project/paperless) & [Paperless-ng](https://github.com/jonaswinkler/paperless-ng) projects and is designed to distribute the responsibility of advancing and supporting the project among a team of people. [Consider joining us!](#community-support)
