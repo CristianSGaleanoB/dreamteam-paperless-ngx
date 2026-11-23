@@ -67,6 +67,7 @@ repos:
     rev: v2.15.1
     hooks:
       - id: hadolint
+        exclude: '\.dockerignore$'
   - repo: https://github.com/lovesegfault/beautysh
     # Shell script hooks
 
