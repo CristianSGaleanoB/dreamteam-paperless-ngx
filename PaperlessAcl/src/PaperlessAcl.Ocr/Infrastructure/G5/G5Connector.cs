@@ -11,8 +11,9 @@ public sealed class G5Connector
 {
     private sealed record Candidate(string Client, string IntentDigest, G5Delivery Delivery,
         string Digest, string? EventId, string Disposition, DateTimeOffset Expires);
-    /// <summary>Verified observations remain pending in the broker. Losing this bounded
-    /// buffer requires ordinary reclaim and never authorizes acknowledgement.</summary>
+    /// <summary>Verified observations remain pending in the broker. Cache pressure may
+    /// evict observations for progress; live confirmation handles remain protected.
+    /// Eviction requires ordinary reclaim and never authorizes acknowledgement.</summary>
     private sealed record Deferred(string RequestId, G5Delivery Delivery);
     private readonly Dictionary<string, Candidate> candidates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Deferred> deferred = new(StringComparer.Ordinal);
@@ -93,12 +94,13 @@ public sealed class G5Connector
         {
             Expire();
             var remembered = deferred.Values.FirstOrDefault(value => value.RequestId == context.RequestId);
-            if (remembered is null && candidates.Count + deferred.Count >= maximumHandles)
+            if (remembered is null && candidates.Count >= maximumHandles)
                 return new("none", SafeCode: "RECEIPT_CAPACITY");
             IReadOnlyList<G5Delivery> deliveries = remembered is null ? await transport.ReceiveAsync(ct) : [remembered.Delivery];
             foreach (var delivery in deliveries)
             {
                 var reason = transport.Verify(delivery);
+                var validatedGeneral = false;
                 string? eventId = null;
                 if (reason is null)
                 {
@@ -109,7 +111,7 @@ public sealed class G5Connector
                         var outcomeRequest = outcome.GetProperty("request_id").GetString()!;
                         if (outcomeRequest != context.RequestId)
                         {
-                            if (candidates.Count + deferred.Count < maximumHandles)
+                            if (!deferred.ContainsKey(delivery.Id) && MakeRoom())
                                 deferred.TryAdd(delivery.Id, new(outcomeRequest, delivery));
                             continue;
                         }
@@ -117,12 +119,13 @@ public sealed class G5Connector
                         contracts.ValidateOutcome(body, delivery.Body, context.AttemptGeneration,
                             request.Intent.Input.GetProperty("digest").GetString()!);
                         await artifacts.ValidateOutcomeAsync(request.Intent, delivery.Body, ct);
+                        validatedGeneral = G5Contracts.IsGeneralSchema(outcome.GetProperty("schema_id").GetString());
                         eventId = outcome.GetProperty("event_id").GetString();
                     }
                     catch (ContractException error) { reason = error.Code; }
                 }
-                if (delivery.DeliveryCount > 3) reason = "DELIVERY_EXHAUSTED";
-                if (candidates.Count + deferred.Count >= maximumHandles)
+                if (delivery.DeliveryCount > 3 && !validatedGeneral) reason = "DELIVERY_EXHAUSTED";
+                if (!MakeRoom())
                     return new("none", SafeCode: "RECEIPT_CAPACITY");
                 var digest = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(delivery.Body)));
                 var handle = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -133,7 +136,7 @@ public sealed class G5Connector
                     reason is null ? eventId : null, transport.OutcomeStream, transport.OutcomeGroup, delivery.Id,
                     handle, disposition, reason);
             }
-            return new("none");
+            return new("none", SafeCode: candidates.Count + deferred.Count >= maximumHandles ? "RECEIPT_CAPACITY" : null);
         }
         finally { gate.Release(); }
     }
@@ -160,5 +163,13 @@ public sealed class G5Connector
     {
         foreach (var key in candidates.Where(p => p.Value.Expires <= time.GetUtcNow()).Select(p => p.Key).ToArray())
             candidates.Remove(key);
+    }
+
+    private bool MakeRoom()
+    {
+        if (candidates.Count + deferred.Count < maximumHandles) return true;
+        if (deferred.Count == 0) return false;
+        deferred.Remove(deferred.Keys.First());
+        return true;
     }
 }

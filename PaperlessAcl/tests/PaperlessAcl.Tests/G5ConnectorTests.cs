@@ -30,6 +30,39 @@ public sealed class G5ConnectorTests
 
     private G5Connector Connector() => new(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8);
 
+    [Fact]
+    public async Task Truncated_pdf_is_rejected_before_transport_for_multiformat_intake()
+    {
+        var catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v5.json")));
+        var root = vector.RootElement;
+        var validation = new G5Contracts(catalog, root.GetProperty("engine_digest").GetString()!,
+            root.GetProperty("multiformat_engine_digest").GetString());
+        var request = root.GetProperty("request");
+        artifacts.Content = Convert.FromBase64String("JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgaHR0cDovL3d3dy5yZXBvcg==");
+        Assert.Equal("adf7e9cf1891b96a34d07fd5b86d699dae99d133301fd62906a1255c9a8f880e",
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(artifacts.Content)));
+        var descriptor = JsonNode.Parse(request.GetProperty("payload").GetProperty("input").GetRawText())!;
+        descriptor["media_type"] = "application/pdf";
+        descriptor["byte_length"] = artifacts.Content.Length;
+        descriptor["digest"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(artifacts.Content));
+        var intake = intent with
+        {
+            Context = intent.Context with { DocumentId = "intake:" + Guid.NewGuid(), Purpose = "authoritative" },
+            Snapshot = request.GetProperty("snapshot").GetRawText(),
+            Input = JsonSerializer.SerializeToElement(descriptor)
+        };
+        var connector = new G5Connector(validation, transport, artifacts, TimeSpan.FromSeconds(60), 8);
+
+        var result = await connector.ExecuteIntakeAsync(new(3, "dispatch", intake, Reservation), "paperless-django-ocr");
+
+        Assert.Equal("rejected", result.Status);
+        Assert.Equal("INPUT_CONTENT", result.SafeCode);
+        Assert.Equal(1, artifacts.Reads);
+        Assert.Equal(0, transport.Published);
+        Assert.Equal(0, transport.Reads);
+    }
+
     private (G5Intent Other, G5Delivery Delivery) OtherDelivery()
     {
         var other = intent with { Context = intent.Context with { RequestId = Guid.NewGuid().ToString(), EventId = Guid.NewGuid().ToString() } };
@@ -50,6 +83,142 @@ public sealed class G5ConnectorTests
         Assert.Equal("received", (await connector.ExecuteAsync(new(1, "receive", other), "paperless-django-ocr")).Disposition);
         Assert.Equal(0, transport.Acknowledged);
         Assert.Equal(1, artifacts.Validations);
+    }
+
+    [Fact]
+    [Trait("Scope", "General")]
+    public async Task Valid_general_result_can_be_received_after_more_than_three_broker_deliveries()
+    {
+        var catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
+        using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v5.json")));
+        var root = vector.RootElement;
+        var generalContracts = new G5Contracts(catalog, root.GetProperty("engine_digest").GetString()!,
+            root.GetProperty("multiformat_engine_digest").GetString());
+        var request = root.GetProperty("request");
+        var general = new G5Intent(new(request.GetProperty("event_id").GetString()!,
+            request.GetProperty("request_id").GetString()!, request.GetProperty("correlation_id").GetString()!,
+            request.GetProperty("target").GetProperty("document_id").GetString()!,
+            request.GetProperty("attempt_generation").GetInt64(), "authoritative"),
+            request.GetProperty("snapshot").GetRawText(), request.GetProperty("payload").GetProperty("input").Clone(),
+            request.GetProperty("payload").GetProperty("deadline_seconds").GetInt32(), DateTimeOffset.UtcNow.AddMinutes(2));
+        artifacts.Content = Convert.FromBase64String(root.GetProperty("input_content_base64").GetString()!);
+        transport.Deliveries = [new("7-0", root.GetProperty("completed").GetRawText(), 7, null)];
+        var connector = new G5Connector(generalContracts, transport, artifacts, TimeSpan.FromSeconds(60), 8);
+
+        var candidate = await connector.ExecuteReprocessAsync(new(2, "receive", general), "paperless-django-ocr");
+
+        Assert.Equal("received", candidate.Disposition);
+        Assert.Null(candidate.SafeCode);
+        Assert.Equal(0, transport.Acknowledged);
+        var confirmation = new G5ConnectorRequest(2, "confirm", general,
+            ConfirmationHandle: candidate.ConfirmationHandle,
+            Receipt: new(1, candidate.EventId, candidate.BodyDigest!, "received"));
+        Assert.Equal("acknowledged", (await connector.ExecuteReprocessAsync(confirmation, "paperless-django-ocr")).Status);
+        Assert.Equal(new[] { "7-0" }, transport.AcknowledgedIds);
+    }
+
+    [Fact]
+    public async Task Full_deferred_buffer_does_not_block_a_new_matching_outcome()
+    {
+        var (_, foreign) = OtherDelivery();
+        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        transport.Deliveries = [foreign];
+        Assert.Equal("none", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).Status);
+        transport.Deliveries = [new("2-0", Outcome(), 1, null)];
+
+        var candidate = await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
+
+        Assert.Equal("candidate", candidate.Status);
+        Assert.Equal("received", candidate.Disposition);
+        Assert.Equal("2-0", candidate.EntryId);
+        Assert.Equal(2, transport.Reads);
+        Assert.Equal(0, transport.Acknowledged);
+        Assert.Equal("acknowledged", (await connector.ExecuteAsync(Confirmation(candidate), "paperless-django-ocr")).Status);
+        Assert.Equal(new[] { "2-0" }, transport.AcknowledgedIds);
+    }
+
+    [Fact]
+    public async Task Full_deferred_buffer_rotates_foreign_observations_without_acknowledging_them()
+    {
+        var (_, first) = OtherDelivery();
+        var (other, second) = OtherDelivery();
+        second = second with { Id = "2-0" };
+        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        transport.Deliveries = [first];
+        Assert.Equal("none", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).Status);
+        transport.Deliveries = [second];
+        Assert.Equal("none", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).Status);
+        transport.Deliveries = [];
+
+        var candidate = await connector.ExecuteAsync(new(1, "receive", other), "paperless-django-ocr");
+
+        Assert.Equal("candidate", candidate.Status);
+        Assert.Equal("received", candidate.Disposition);
+        Assert.Equal(second.Id, candidate.EntryId);
+        Assert.Equal(2, transport.Reads);
+        Assert.Equal(0, transport.Acknowledged);
+    }
+
+    [Fact]
+    public async Task Capacity_eviction_keeps_the_foreign_delivery_reclaimable_with_the_same_identity()
+    {
+        var (other, foreign) = OtherDelivery();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1, clock);
+        transport.Deliveries = [foreign];
+        await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
+        transport.Deliveries = [new("2-0", Outcome(), 1, null)];
+        var matching = await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
+        Assert.Equal("candidate", matching.Status);
+        clock.Now += TimeSpan.FromSeconds(60);
+        transport.Deliveries = [foreign with { DeliveryCount = 2 }];
+
+        var reclaimed = await connector.ExecuteAsync(new(1, "receive", other), "paperless-django-ocr");
+
+        Assert.Equal("candidate", reclaimed.Status);
+        Assert.Equal("received", reclaimed.Disposition);
+        Assert.Equal(foreign.Id, reclaimed.EntryId);
+        Assert.Equal(foreign.Body, reclaimed.Body);
+        Assert.Equal(0, transport.Acknowledged);
+    }
+
+    [Fact]
+    public async Task Full_candidate_capacity_keeps_confirmation_valid_without_reading_more_deliveries()
+    {
+        transport.Deliveries = [new("1-0", Outcome(), 1, null)];
+        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        var candidate = await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
+        var (other, foreign) = OtherDelivery();
+        transport.Deliveries = [foreign with { Id = "2-0" }];
+
+        Assert.Equal("RECEIPT_CAPACITY", (await connector.ExecuteAsync(new(1, "receive", other), "paperless-django-ocr")).SafeCode);
+        Assert.Equal(1, transport.Reads);
+        Assert.Equal(0, transport.Acknowledged);
+        Assert.Equal("acknowledged", (await connector.ExecuteAsync(Confirmation(candidate), "paperless-django-ocr")).Status);
+        Assert.Equal(new[] { "1-0" }, transport.AcknowledgedIds);
+    }
+
+    [Theory]
+    [InlineData("trust")]
+    [InlineData("artifact")]
+    public async Task Capacity_eviction_preserves_quarantine_and_commit_before_ack(string failure)
+    {
+        var (_, foreign) = OtherDelivery();
+        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        transport.Deliveries = [foreign];
+        await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
+        transport.Deliveries = [new("2-0", Outcome(), 1, null)];
+        transport.TrustFailure = failure == "trust" ? "TRUST_MISSING" : null;
+        artifacts.OutcomeFailure = failure == "artifact" ? "ARTIFACT_INTEGRITY" : null;
+
+        var candidate = await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
+
+        Assert.Equal("candidate", candidate.Status);
+        Assert.Equal("quarantined", candidate.Disposition);
+        Assert.Null(candidate.Body);
+        Assert.Equal(0, transport.Acknowledged);
+        Assert.Equal("acknowledged", (await connector.ExecuteAsync(Confirmation(candidate), "paperless-django-ocr")).Status);
+        Assert.Equal(new[] { "2-0" }, transport.AcknowledgedIds);
     }
 
     [Fact]
@@ -386,11 +555,12 @@ public sealed class G5ConnectorTests
     private sealed class FakeArtifacts : IG5ConnectorArtifacts
     {
         public static readonly byte[] Input = "%PDF synthetic connector"u8.ToArray();
+        public byte[] Content = Input;
         public int Reads;
         public int Validations;
         public string? OutcomeFailure;
         public Action? OnRead;
-        public Task<byte[]> ReadInputAsync(G5Intent i, CancellationToken ct) { Reads++; OnRead?.Invoke(); return Task.FromResult(Input); }
+        public Task<byte[]> ReadInputAsync(G5Intent i, CancellationToken ct) { Reads++; OnRead?.Invoke(); return Task.FromResult(Content); }
         public Task ValidateOutcomeAsync(G5Intent i, string outcome, CancellationToken ct)
         {
             Validations++;
@@ -403,6 +573,7 @@ public sealed class G5ConnectorTests
         public string OutcomeStream => "test.outcomes";
         public string OutcomeGroup => "test.acl";
         public int Published;
+        public int Reads;
         public int Acknowledged;
         public readonly List<string> Bodies = [];
         public readonly List<string> AcknowledgedIds = [];
@@ -416,7 +587,11 @@ public sealed class G5ConnectorTests
             if (PublicationFailure is not null) throw PublicationFailure;
             return Task.CompletedTask;
         }
-        public Task<IReadOnlyList<G5Delivery>> ReceiveAsync(CancellationToken ct) => Task.FromResult(Deliveries);
+        public Task<IReadOnlyList<G5Delivery>> ReceiveAsync(CancellationToken ct)
+        {
+            Reads++;
+            return Task.FromResult(Deliveries);
+        }
         public string? Verify(G5Delivery d) => TrustFailure;
         public Task AcknowledgeAsync(string id, CancellationToken ct)
         {
