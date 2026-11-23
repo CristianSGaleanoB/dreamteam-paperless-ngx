@@ -1,0 +1,27 @@
+# The existing ACL Dockerfile uses the workspace root as its context.
+**
+!paperless-ngx/
+!paperless-ngx/PaperlessAcl/
+!paperless-ngx/PaperlessAcl/Dockerfile
+!paperless-ngx/PaperlessAcl/src/
+!paperless-ngx/PaperlessAcl/src/**
+!paperless-ngx/specs/
+!paperless-ngx/specs/ocr-migration-design/
+!paperless-ngx/specs/ocr-migration-design/contracts/
+!paperless-ngx/specs/ocr-migration-design/contracts/**
+!ocr-service/
+!ocr-service/src/
+!ocr-service/src/OcrService.Infrastructure/
+!ocr-service/src/OcrService.Infrastructure/Trust/
+!ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs
+
+**/.git
+**/.gitignore
+**/.env
+**/.env.*
+**/bin
+**/obj
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
