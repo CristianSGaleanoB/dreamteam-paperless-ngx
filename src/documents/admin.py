@@ -16,6 +16,9 @@ from documents.models import ShareLink
 from documents.models import ShareLinkBundle
 from documents.models import StoragePath
 from documents.models import Tag
+from documents.ocr_writer_hooks import admin_object_scope
+from documents.ocr_writer_hooks import admin_object_writer
+from documents.ocr_writer_hooks import admin_queryset_writer
 from documents.tasks import update_document_parent_tags
 
 if settings.AUDIT_LOG_ENABLED:
@@ -56,6 +59,14 @@ class DocumentTypeAdmin(GuardedModelAdmin):
 
 
 class DocumentAdmin(GuardedModelAdmin):
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        with admin_object_scope(self, request, object_id):
+            return super().change_view(request, object_id, form_url, extra_context)
+
+    def delete_view(self, request, object_id, extra_context=None):
+        with admin_object_scope(self, request, object_id, delete=True):
+            return super().delete_view(request, object_id, extra_context)
+
     search_fields = ("correspondent__name", "title", "content", "tags__name")
     readonly_fields = (
         "added",
@@ -99,6 +110,7 @@ class DocumentAdmin(GuardedModelAdmin):
         """
         return Document.global_objects.all()
 
+    @admin_queryset_writer
     def delete_queryset(self, request, queryset):
         from documents.search import get_backend
 
@@ -107,12 +119,14 @@ class DocumentAdmin(GuardedModelAdmin):
                 batch.remove(o.pk)
         super().delete_queryset(request, queryset)
 
+    @admin_object_writer
     def delete_model(self, request, obj):
         from documents.search import get_backend
 
         get_backend().remove(obj.pk)
         super().delete_model(request, obj)
 
+    @admin_object_writer
     def save_model(self, request, obj, form, change):
         from documents.search import get_backend
 

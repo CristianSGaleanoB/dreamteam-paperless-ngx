@@ -12,10 +12,13 @@ public static class OcrEndpoints
         PropertyNameCaseInsensitive = true,
     };
 
-    public static void MapOcrEndpoints(this WebApplication app)
+    public static void MapOcrEndpoints(this WebApplication app, bool historicalEnabled = true)
     {
-        app.MapPost("/api/ocr/process", ProcessAsync).DisableAntiforgery();
-        app.MapGet("/api/ocr/jobs/{jobId:guid}", GetJobStatusAsync);
+        if (historicalEnabled)
+        {
+            app.MapPost("/api/ocr/process", ProcessAsync).DisableAntiforgery();
+            app.MapGet("/api/ocr/jobs/{jobId:guid}", GetJobStatusAsync);
+        }
         app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy" }));
         app.MapGet("/health/ready", () => Results.Ok(new { status = "Ready" }));
     }

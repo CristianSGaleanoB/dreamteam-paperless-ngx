@@ -52,6 +52,8 @@ from documents.models import Workflow
 from documents.models import WorkflowAction
 from documents.models import WorkflowRun
 from documents.models import WorkflowTrigger
+from documents.ocr_coordination import mutation_failed
+from documents.ocr_writer_hooks import relocation
 from documents.permissions import get_objects_for_user_owner_aware
 from documents.plugins.helpers import DocumentsStatusManager
 from documents.templating.utils import convert_format_str_to_template_format
@@ -432,6 +434,7 @@ def _filename_template_uses_custom_fields(doc: Document) -> bool:
 @receiver(models.signals.post_save, sender=CustomFieldInstance, weak=False)
 @receiver(models.signals.m2m_changed, sender=Document.tags.through, weak=False)
 @receiver(models.signals.post_save, sender=Document, weak=False)
+@relocation
 def update_filename_and_move_files(
     sender,
     instance: Document | CustomFieldInstance,
@@ -612,6 +615,7 @@ def update_filename_and_move_files(
             clear_document_caches(instance.pk)
 
         except (OSError, DatabaseError, CannotMoveFilesException) as e:
+            mutation_failed()
             logger.warning(f"Exception during file handling: {e}")
             # This happens when either:
             #  - moving the files failed due to file system errors

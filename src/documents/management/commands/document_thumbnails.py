@@ -3,11 +3,13 @@ import shutil
 
 from documents.management.commands.base import PaperlessCommand
 from documents.models import Document
+from documents.ocr_writer_hooks import document_id_writer
 from paperless.parsers.registry import get_parser_registry
 
 logger = logging.getLogger("paperless.management.thumbnails")
 
 
+@document_id_writer
 def _process_document(doc_id: int) -> None:
     document: Document = Document.objects.get(id=doc_id)
     parser_class = get_parser_registry().get_parser_for_file(

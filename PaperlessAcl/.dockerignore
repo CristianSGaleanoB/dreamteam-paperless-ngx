@@ -1,0 +1,17 @@
+# Paths are relative to the workspace build context.
+**
+!paperless-ngx/PaperlessAcl/Dockerfile
+!paperless-ngx/PaperlessAcl/src/**
+!paperless-ngx/specs/ocr-migration-design/contracts/**
+!ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs
+
+**/.git
+**/.gitignore
+**/.env
+**/.env.*
+**/bin
+**/obj
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12

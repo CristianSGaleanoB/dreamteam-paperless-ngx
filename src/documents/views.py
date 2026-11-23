@@ -167,6 +167,7 @@ from documents.models import UiSettings
 from documents.models import Workflow
 from documents.models import WorkflowAction
 from documents.models import WorkflowTrigger
+from documents.ocr_writer_hooks import document_view
 from documents.permissions import AcknowledgeTasksPermissions
 from documents.permissions import PaperlessAdminPermissions
 from documents.permissions import PaperlessNotePermissions
@@ -1281,6 +1282,7 @@ class DocumentViewSet(
         response.data["content"] = content_doc.content or ""
         return response
 
+    @document_view
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         root_doc = self.get_object()
@@ -1350,6 +1352,7 @@ class DocumentViewSet(
         serializer = self.get_serializer(queryset, many=True)
         return Response({"results": serializer.data, "selection_data": selection_data})
 
+    @document_view
     def destroy(self, request, *args, **kwargs):
         from documents.search import get_backend
 
@@ -2145,6 +2148,7 @@ class DocumentViewSet(
         },
     )
     @action(methods=["post"], detail=True, parser_classes=[parsers.MultiPartParser])
+    @document_view
     def update_version(self, request, pk=None):
         serializer = DocumentVersionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -2257,6 +2261,7 @@ class DocumentViewSet(
         detail=True,
         url_path=r"versions/(?P<version_id>\d+)",
     )
+    @document_view
     def delete_version(self, request, pk=None, version_id=None):
         root_doc = self._get_root_doc_for_version_action(pk)
 
@@ -2343,6 +2348,7 @@ class DocumentViewSet(
         ),
     )
     @delete_version.mapping.patch
+    @document_view
     def update_version_label(self, request, pk=None, version_id=None):
         serializer = DocumentVersionLabelSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -3090,6 +3096,8 @@ class DocumentOperationPermissionMixin(PassUserMixin, DocumentSelectionMixin):
             return HttpResponseForbidden("Insufficient permissions")
 
         try:
+            if method == bulk_edit.reprocess and settings.OCR_I7_APPLICATION_ENABLED:
+                parameters["user"] = user
             result = method(documents, **parameters)
             return Response({"result": result})
         except Exception as e:

@@ -3,13 +3,16 @@
 
 declare -r log_prefix="[env-init]"
 
+# Variables ending in _FILE that are not secret files
+declare -r skip_vars=" PAPERLESS_OCR_SKIP_ARCHIVE_FILE PAPERLESS_MODEL_FILE PAPERLESS_OCR_G5_SECRET_FILE PAPERLESS_OCR_G5_CA_FILE PAPERLESS_OCR_I7_SNAPSHOT_FILE PAPERLESS_OCR_I8_SNAPSHOT_FILE "
+
 echo "${log_prefix} Checking for environment from files"
 
 if find /run/s6/container_environment/*"_FILE" -maxdepth 1 > /dev/null 2>&1; then
 	for FILENAME in /run/s6/container_environment/*; do
 		if [[ "${FILENAME##*/}" == PAPERLESS_*_FILE ]]; then
 			# This should have been named different..
-			if [[ "${FILENAME##*/}" == "PAPERLESS_OCR_SKIP_ARCHIVE_FILE" || "${FILENAME##*/}" == "PAPERLESS_MODEL_FILE" ]]; then
+			if [[ "${skip_vars}" == *" ${FILENAME##*/} "* ]]; then
 				continue
 			fi
 			SECRETFILE=$(cat "${FILENAME}")

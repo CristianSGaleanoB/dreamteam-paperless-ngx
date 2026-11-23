@@ -23,9 +23,14 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>contracts\%(Filename)%(Extension)</Link>
     </Content>
+    <Content Include="..\..\..\specs\ocr-migration-design\contracts\**\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>canonical-contracts\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\PaperlessAcl.Service\PaperlessAcl.Service.csproj" />
     <ProjectReference Include="..\..\src\PaperlessAcl.Abstractions\PaperlessAcl.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\PaperlessAcl.Ocr\PaperlessAcl.Ocr.csproj" />
     <ProjectReference Include="..\..\src\PaperlessAcl.Search\PaperlessAcl.Search.csproj" />
