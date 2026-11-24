@@ -17,7 +17,7 @@ services:
       - "127.0.0.1:19920:9200"
     mem_limit: 1536m
     pids_limit: 256
-    security_opt: [no-new-privileges:true]
+    security_opt: ['no-new-privileges:true']
     tmpfs:
       - /usr/share/elasticsearch/data:rw,nosuid,size=256m,uid=1000,gid=0
     healthcheck:

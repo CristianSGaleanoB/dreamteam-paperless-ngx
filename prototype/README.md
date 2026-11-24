@@ -53,12 +53,12 @@ after that external .NET artifacts directory has been restored. Existing NuGet
 packages may need restoration; no project dependency is changed. SCM/source-link
 queries are explicitly disabled. Local VSTest sockets must be permitted.
 
-| Selection | Original owner/source | Scope |
-| --- | --- | --- |
-| OCR | `ocr-service/tests/OcrService.EventContract.Tests/CanonicalCatalogTests*.cs` | Pinned catalog, positive/negative event vectors, missing schema, roundtrip |
-| ACL | `paperless-ngx/PaperlessAcl/tests/PaperlessAcl.Tests/ContractTests.cs`, `G5DocumentInputTests.cs`, one `G5ConnectorTests.cs` regression | Historical v1 serialization plus current G5 inputs and truncated-PDF rejection with fake transport |
-| Django | `paperless-ngx/src/documents/tests/test_ocr_g5_connector.py`, `test_ocr_intake.py` | Five selected functions, ten parametrized cases: identity, uncertain publication, definitive rejection, receipt deduplication and redelivery |
-| Search | `search-service/tests/SearchService.Api.Tests/Contracts/` | Proposed OpenAPI/schema examples and semantic invariants, not live indexing |
+| Selection | Original owner/source                                                                                                                   | Scope                                                                                                                                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| OCR       | `ocr-service/tests/OcrService.EventContract.Tests/CanonicalCatalogTests*.cs`                                                            | Pinned catalog, positive/negative event vectors, missing schema, roundtrip                                                                   |
+| ACL       | `paperless-ngx/PaperlessAcl/tests/PaperlessAcl.Tests/ContractTests.cs`, `G5DocumentInputTests.cs`, one `G5ConnectorTests.cs` regression | Historical v1 serialization plus current G5 inputs and truncated-PDF rejection with fake transport                                           |
+| Django    | `paperless-ngx/src/documents/tests/test_ocr_g5_connector.py`, `test_ocr_intake.py`                                                      | Five selected functions, ten parametrized cases: identity, uncertain publication, definitive rejection, receipt deduplication and redelivery |
+| Search    | `search-service/tests/SearchService.Api.Tests/Contracts/`                                                                               | Proposed OpenAPI/schema examples and semantic invariants, not live indexing                                                                  |
 
 Outputs are `summary.json`, TRX/JUnit and per-suite logs. Counts include discovery,
 passes, failures and skips. A zero-test run is an error. The wrapper returns the

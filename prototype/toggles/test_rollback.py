@@ -24,32 +24,45 @@ def test_routing_rollback_preserves_admitted_request(admission):
     request_id = None
 
     def record(stage, enabled, admitted):
-        row = OcrApplication.objects.filter(pk=request_id).first() if request_id else None
-        stages.append({
-            "stage": stage, "remote_selected": enabled,
-            "new_admission": admitted, "attempt_count": OcrDeliveryAttempt.objects.count(),
-            "request_id": str(request_id) if request_id else None,
-            "existing_state": row.state if row else None,
-            "send_count": row.attempt.send_count if row else None,
-        })
+        row = (
+            OcrApplication.objects.filter(pk=request_id).first() if request_id else None
+        )
+        stages.append(
+            {
+                "stage": stage,
+                "remote_selected": enabled,
+                "new_admission": admitted,
+                "attempt_count": OcrDeliveryAttempt.objects.count(),
+                "request_id": str(request_id) if request_id else None,
+                "existing_state": row.state if row else None,
+                "send_count": row.attempt.send_count if row else None,
+            },
+        )
 
     with override_settings(OCR_SERVICE_MICROSERVICE=False):
         assert admit_reprocess([document.pk], user) == {}
-        record("capture_initial", False, False)
+        record("capture_initial", enabled=False, admitted=False)
         with override_settings(OCR_SERVICE_MICROSERVICE=True):
             request_id = admit_reprocess([document.pk], user)["ocr_application_id"]
             assert OcrDeliveryAttempt.objects.count() == 1
-            record("enable_and_verify", True, True)
+            record("enable_and_verify", enabled=True, admitted=True)
         assert admit_reprocess([document.pk], user) == {}
-        record("disable_and_verify", False, False)
+        record("disable_and_verify", enabled=False, admitted=False)
         assert OcrApplication.objects.get(pk=request_id).state == "waiting"
         assert OcrDeliveryAttempt.objects.count() == 1
-        record("restore_initial_and_verify", False, False)
+        record("restore_initial_and_verify", enabled=False, admitted=False)
     assert stages[1]["request_id"] == stages[2]["request_id"] == stages[3]["request_id"]
     assert all(stage["send_count"] == 0 for stage in stages[1:])
     output = Path(os.environ["LAB8_TOGGLE_OUTPUT"])
     output.mkdir(parents=True, exist_ok=True)
     target = output / "rollback.json"
     with target.open("x") as stream:
-        json.dump({"scope": "actual Django admission; temporary SQLite; availability boundary stubbed",
-                   "completed_operations_undone": False, "stages": stages}, stream, indent=2)
+        json.dump(
+            {
+                "scope": "actual Django admission; temporary SQLite; availability boundary stubbed",
+                "completed_operations_undone": False,
+                "stages": stages,
+            },
+            stream,
+            indent=2,
+        )

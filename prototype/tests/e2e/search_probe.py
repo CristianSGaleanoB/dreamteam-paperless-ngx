@@ -1,11 +1,12 @@
 """Probe an explicitly configured Search host; never claim indexing from readiness."""
 
 import argparse
-from datetime import datetime, timezone
 import json
-from pathlib import Path
+import sys
 import time
-from urllib.error import HTTPError
+from datetime import UTC
+from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
@@ -22,18 +23,31 @@ if args.base_url:
         parser.error("Provide an HTTP(S) origin without credentials")
     for path in ("/health/live", "/health/ready"):
         start = time.monotonic()
-        record = {"test": "search" + path.replace('/', '-'), "timestamp": datetime.now(timezone.utc).isoformat(),
-                  "coverage": "connectivity/readiness only"}
+        record = {
+            "test": "search" + path.replace("/", "-"),
+            "timestamp": datetime.now(UTC).isoformat(),
+            "coverage": "connectivity/readiness only",
+        }
         try:
-            with urlopen(args.base_url.rstrip('/') + path, timeout=10) as response:
-                record.update(status=response.status, result="passed" if response.status == 200 else "failed")
+            with urlopen(args.base_url.rstrip("/") + path, timeout=10) as response:
+                record.update(
+                    status=response.status,
+                    result="passed" if response.status == 200 else "failed",
+                )
         except Exception as error:
             record.update(result="failed", error_category=type(error).__name__)
         record["duration_seconds"] = round(time.monotonic() - start, 4)
         records.append(record)
-records.append({"test": "django-search-service-visualization", "timestamp": datetime.now(timezone.utc).isoformat(),
-                "result": "skipped", "duration_seconds": 0, "error_category": "SEARCH_INTEGRATION_NOT_IMPLEMENTED"})
+records.append(
+    {
+        "test": "django-search-service-visualization",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "result": "skipped",
+        "duration_seconds": 0,
+        "error_category": "SEARCH_INTEGRATION_NOT_IMPLEMENTED",
+    },
+)
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(json.dumps(records, indent=2) + "\n")
-print(json.dumps(records))
+sys.stdout.write(json.dumps(records) + "\n")
 raise SystemExit(int(any(row["result"] == "failed" for row in records)))

@@ -42,22 +42,22 @@ existing PASS/FAIL records. Existing legacy Angular results are four PASS;
 
 ## Inspection checklist
 
-| Item | Evidence/state | Remaining work | Report section |
-| --- | --- | --- | --- |
-| Contracts | Existing recorded OCR 34, ACL 11, Django 10, Search 79 PASS | Retain counts and original timing boundary; no rerun needed merely for this correction | 2.1 |
-| Original OCR positive | Original runner FAIL; later verification-only PASS, exit 0, 11.4846 s; screenshot inspected | Keep both records; do not repeat upload | 2.2, 3, 4 |
-| OCR collector | Exact failure: SERVICE_LOCAL_METADATA_UNAVAILABLE; PostgreSQL peer authentication rejected original OS identity | Corrected to existing OS postgres → role ocr_admin mapping; read-only collection succeeds | 2.2, 4 |
-| Distributed OCR state | Django success/applied/complete; document 594; service completed/published; event matches receipt; zero pending tested deliveries; HTTP markers/original integrity PASS | Positive verification complete; preserve original upload identity | 2.2 |
-| OCR negative | Existing upload FAIL at EXPECTED_INPUT_CONTENT_DIAGNOSTIC; durable rejection invariants passed | API v10 stores exact diagnostic in result_data.error_message, while old runner read result; re-verify same task read-only | 2.2 |
-| Harness changes | Original 13 regressions PASS; five additional cases PASS in a separate run and focused recheck | No new unique coverage or live E2E result follows; no repeat needed without source changes | 4 |
-| Search contracts | 79 recorded contract cases PASS | These validate draft specifications, not live document search | 2.1, 2.3 |
-| Search HTTP | Seven recorded PASS; real Elasticsearch 8.19.0; dependency 503; routes 404 | Reuse image-4.png; step 4 is optional saved-evidence rendering, not a live rerun | 2.3, 3 |
-| Search indexing/query/suggestions | NOT IMPLEMENTED | Separate bounded implementation and unresolved contract/integration decisions | 2.3, 5 |
-| Search Django/ACL/UI | ACL stub returns empty success; no extracted query path | Implement approved delegation and final authorization; existing Angular API can be retained if compatible | 2.3, 2.4 |
-| Legacy browser | Four recorded PASS against disposable Django/Angular/legacy index | No retained Activity #1 visualization screenshot has yet been matched to that run; a new capture must preserve this legacy boundary | 2.4 |
-| Observability | Real upload admission 1.6055 s; persisted task duration 24.803004 s; failed runner 37.1387 s | Keep these distinct; verification-only duration is not new-upload latency | 3, Activity #2 §5 |
-| Flags/rollback | Existing Activity #2 isolated checks and captures | Preserve them; no live rollback is established by the collector repair | Activity #2 |
-| Rubric | No separate official Lab 8 assignment/rubric found in the reviewed documentation | Use the owner's requested scenarios as the checklist; official rubric compliance remains NOT VERIFIED | Submission review |
+| Item                              | Evidence/state                                                                                                                                                          | Remaining work                                                                                                                      | Report section    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Contracts                         | Existing recorded OCR 34, ACL 11, Django 10, Search 79 PASS                                                                                                             | Retain counts and original timing boundary; no rerun needed merely for this correction                                              | 2.1               |
+| Original OCR positive             | Original runner FAIL; later verification-only PASS, exit 0, 11.4846 s; screenshot inspected                                                                             | Keep both records; do not repeat upload                                                                                             | 2.2, 3, 4         |
+| OCR collector                     | Exact failure: SERVICE_LOCAL_METADATA_UNAVAILABLE; PostgreSQL peer authentication rejected original OS identity                                                         | Corrected to existing OS postgres → role ocr_admin mapping; read-only collection succeeds                                           | 2.2, 4            |
+| Distributed OCR state             | Django success/applied/complete; document 594; service completed/published; event matches receipt; zero pending tested deliveries; HTTP markers/original integrity PASS | Positive verification complete; preserve original upload identity                                                                   | 2.2               |
+| OCR negative                      | Existing upload FAIL at EXPECTED_INPUT_CONTENT_DIAGNOSTIC; durable rejection invariants passed                                                                          | API v10 stores exact diagnostic in result_data.error_message, while old runner read result; re-verify same task read-only           | 2.2               |
+| Harness changes                   | Original 13 regressions PASS; five additional cases PASS in a separate run and focused recheck                                                                          | No new unique coverage or live E2E result follows; no repeat needed without source changes                                          | 4                 |
+| Search contracts                  | 79 recorded contract cases PASS                                                                                                                                         | These validate draft specifications, not live document search                                                                       | 2.1, 2.3          |
+| Search HTTP                       | Seven recorded PASS; real Elasticsearch 8.19.0; dependency 503; routes 404                                                                                              | Reuse image-4.png; step 4 is optional saved-evidence rendering, not a live rerun                                                    | 2.3, 3            |
+| Search indexing/query/suggestions | NOT IMPLEMENTED                                                                                                                                                         | Separate bounded implementation and unresolved contract/integration decisions                                                       | 2.3, 5            |
+| Search Django/ACL/UI              | ACL stub returns empty success; no extracted query path                                                                                                                 | Implement approved delegation and final authorization; existing Angular API can be retained if compatible                           | 2.3, 2.4          |
+| Legacy browser                    | Four recorded PASS against disposable Django/Angular/legacy index                                                                                                       | No retained Activity #1 visualization screenshot has yet been matched to that run; a new capture must preserve this legacy boundary | 2.4               |
+| Observability                     | Real upload admission 1.6055 s; persisted task duration 24.803004 s; failed runner 37.1387 s                                                                            | Keep these distinct; verification-only duration is not new-upload latency                                                           | 3, Activity #2 §5 |
+| Flags/rollback                    | Existing Activity #2 isolated checks and captures                                                                                                                       | Preserve them; no live rollback is established by the collector repair                                                              | Activity #2       |
+| Rubric                            | No separate official Lab 8 assignment/rubric found in the reviewed documentation                                                                                        | Use the owner's requested scenarios as the checklist; official rubric compliance remains NOT VERIFIED                               | Submission review |
 
 The original task is `bcd65740-77f3-40b5-a8ee-86908c6081c8`, request
 `e8a3b499-db3a-4a4a-aeb9-28cc47839c80`, correlation
@@ -89,7 +89,7 @@ after the command finishes, before scrolling or closing the terminal.
 - Original screenshot: `ocr-harness-regression-pass.png` (13 actual passes; preserve it).
 - New screenshot, if separately captured: `ocr-harness-v10-regression-pass.png`, only if all 18 pass.
 - Section: Activity #1 §4.
-- Caption: *Offline harness regressions verify read-only observation, existing-task verification, integrity failures and isolated negative-scenario selection.*
+- Caption: _Offline harness regressions verify read-only observation, existing-task verification, integrity failures and isolated negative-scenario selection._
 
 ## 2. Positive OCR — verify the existing upload
 
@@ -157,7 +157,7 @@ after the command exits. If it fails, return the safe diagnostic; do not upload 
 
 - Screenshot: `ocr-positive-e2e-pass.png`, only on PASS; otherwise `ocr-positive-verification-fail.png`.
 - Section: Activity #1 §2.2.
-- Caption: *Verification of the original synthetic OCR upload confirms distributed completion, canonical content and original-file integrity without resubmission.*
+- Caption: _Verification of the original synthetic OCR upload confirms distributed completion, canonical content and original-file integrity without resubmission._
 
 ## 3. Negative OCR — verify the existing rejected task, without upload
 
@@ -252,7 +252,7 @@ rather than authentication data.
 
 - Screenshot: `ocr-negative-verification-pass.png`, only after the corrected verification passes; otherwise `ocr-negative-verification-fail.png`.
 - Section: Activity #1 §2.2.
-- Caption: *Read-only verification of the original malformed-PDF task confirms the exact input-content rejection, fixture identity and absence of service or canonical effects.*
+- Caption: _Read-only verification of the original malformed-PDF task confirms the exact input-content rejection, fixture identity and absence of service or canonical effects._
 
 ## 4. Search — summarize the actual retained HTTP execution
 
@@ -297,7 +297,7 @@ document E2E remains SKIP. Capture all lines after exit.
 
 - Screenshot: `search-http-integration-pass.png`, only if the saved-evidence checks pass.
 - Section: Activity #1 §2.3.
-- Caption: *Recorded Search HTTP integration results verify Elasticsearch readiness, dependency failure and absent query routes; document-search E2E remains unimplemented.*
+- Caption: _Recorded Search HTTP integration results verify Elasticsearch readiness, dependency failure and absent query routes; document-search E2E remains unimplemented._
 
 A fresh live rerun reuses `tests/e2e/search_http.py` and
 `compose.search.lab.yaml`; it requires separate confirmation to start the owned
@@ -365,15 +365,15 @@ deferred or replaced by mocks.
 
 Proposed file scope, to review before implementation:
 
-| Existing area or proposed file | Minimum purpose |
-| --- | --- |
-| `search-service/src/SearchService.Application/Indexing/DocumentProjection.cs`, `Search/DocumentSearch.cs` (new) | Projection and TEXT candidate use cases only |
-| `search-service/src/SearchService.Infrastructure/SearchEngine/DocumentIndex.cs` (new) | Index/query through the existing `ISearchEngineTransport`; no second engine client |
-| `search-service/src/SearchService.Infrastructure/Messaging/SearchProjectionWorker.cs` (new), its `.csproj` and `Directory.Packages.props` | Consume isolated UPSERT events; if Valkey is approved, a Search reference to the Redis package already used by OCR/ACL needs compatibility/license verification before addition |
-| `search-service/src/SearchService.Api/Controllers/SearchCandidatesController.cs` (new), `Program.cs` | Real candidate endpoint and composition; no public unauthenticated document endpoint |
-| `paperless-ngx/PaperlessAcl/src/PaperlessAcl.Search/SearchAclStub.cs`, `SearchModels.cs`, existing `PaperlessAcl.Service/Program.cs` | Real query mapping/client and event publication; Django supplies the projection, never a cross-service database read |
-| `paperless-ngx/src/documents/search_service_adapter.py` (new), `views.py::UnifiedSearchViewSet.list`, `paperless/settings/__init__.py` | Minimal reversible delegation for simple text; retain existing final permission filtering and default legacy route |
-| `paperless-ngx/prototype/tests/e2e/`, `compose.search.lab.yaml` | Django fixture export, real C# publisher/API/browser assertions and isolated dependencies; update the existing query-route-absence assertion when that route becomes implemented |
+| Existing area or proposed file                                                                                                            | Minimum purpose                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search-service/src/SearchService.Application/Indexing/DocumentProjection.cs`, `Search/DocumentSearch.cs` (new)                           | Projection and TEXT candidate use cases only                                                                                                                                     |
+| `search-service/src/SearchService.Infrastructure/SearchEngine/DocumentIndex.cs` (new)                                                     | Index/query through the existing `ISearchEngineTransport`; no second engine client                                                                                               |
+| `search-service/src/SearchService.Infrastructure/Messaging/SearchProjectionWorker.cs` (new), its `.csproj` and `Directory.Packages.props` | Consume isolated UPSERT events; if Valkey is approved, a Search reference to the Redis package already used by OCR/ACL needs compatibility/license verification before addition  |
+| `search-service/src/SearchService.Api/Controllers/SearchCandidatesController.cs` (new), `Program.cs`                                      | Real candidate endpoint and composition; no public unauthenticated document endpoint                                                                                             |
+| `paperless-ngx/PaperlessAcl/src/PaperlessAcl.Search/SearchAclStub.cs`, `SearchModels.cs`, existing `PaperlessAcl.Service/Program.cs`      | Real query mapping/client and event publication; Django supplies the projection, never a cross-service database read                                                             |
+| `paperless-ngx/src/documents/search_service_adapter.py` (new), `views.py::UnifiedSearchViewSet.list`, `paperless/settings/__init__.py`    | Minimal reversible delegation for simple text; retain existing final permission filtering and default legacy route                                                               |
+| `paperless-ngx/prototype/tests/e2e/`, `compose.search.lab.yaml`                                                                           | Django fixture export, real C# publisher/API/browser assertions and isolated dependencies; update the existing query-route-absence assertion when that route becomes implemented |
 
 No Angular production source change is needed for the proposed TEXT scenario:
 `DocumentService.listFiltered` and `queryParamsFromFilterRules` already support
@@ -386,11 +386,11 @@ absence only; `browser.cjs` uses legacy search. Neither command closes this gap.
 The exact full-path execution command must be added with the approved implementation,
 not presented now as an already runnable test.
 
-The missing index/query screenshot belongs in §2.3, with caption *An approved
+The missing index/query screenshot belongs in §2.3, with caption _An approved
 synthetic projection update becomes queryable through Search Service with matching
-document identity.* The missing extracted-Search UI screenshot belongs in §2.4,
-with caption *Angular displays a Django-authorized document returned through the
-extracted Search path and renders its stored content and preview.* Use these only
+document identity._ The missing extracted-Search UI screenshot belongs in §2.4,
+with caption _Angular displays a Django-authorized document returned through the
+extracted Search path and renders its stored content and preview._ Use these only
 after the corresponding implementation and assertions pass.
 
 ## Documentation completion gate

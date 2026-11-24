@@ -209,6 +209,7 @@ of that flow. This E2E qualification is pending. For an orderly stop:
   Existing generated state keeps its saved port and credentials. To select a
   different port without changing that state, also set `SD6_PAPERLESS_DEV_STATE`
   to a new external directory before setup. Do not edit private generated files.
+
 - Missing images: complete `build.sh`. No automatic build occurs during ordinary start.
 - Docker permission/build/download error: check daemon access, disk space and registry
   connectivity. Resolved private configuration is suppressed in error output.
