@@ -16,7 +16,7 @@ services:
   webserver:
     labels: *dev-labels
     build: {context: ../.., dockerfile: Dockerfile}
-    image: sd6-paperless-dev/django:local
+    image: ${SD6_PAPERLESS_IMAGE:-sd6-paperless-dev/django:local}
     ports: !override ['127.0.0.1:${SD6_WEB_PORT:-18000}:8000']
     env_file: !override
       - path: ${SD6_PAPERLESS_ENV_FILE:?Run scripts/dev/setup.sh}

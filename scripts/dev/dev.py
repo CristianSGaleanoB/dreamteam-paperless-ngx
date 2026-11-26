@@ -19,6 +19,10 @@ REPO = Path(__file__).resolve().parents[2]
 PROJECT = "sd6-paperless-dev"
 DEFAULT_WEB_PORT = 18000
 identity = hashlib.sha256(str(REPO).encode()).hexdigest()[:12]
+CLOUD = "--cloud" in sys.argv
+if CLOUD:
+    PROJECT = "sd6-paperless-cloud-" + identity
+    DEFAULT_WEB_PORT = 18001
 STATE = (
     Path(
         os.environ.get(
@@ -28,7 +32,7 @@ STATE = (
                     os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")),
                 )
                 / "sd6"
-                / ("paperless-" + identity),
+                / (("paperless-cloud-" if CLOUD else "paperless-") + identity),
             ),
         ),
     )
@@ -56,6 +60,17 @@ def web_port():
                 "Generated PAPERLESS_URL must include its saved port; state preserved",
             )
     requested = os.environ.get("SD6_WEB_PORT")
+    if CLOUD and configured is None and requested is None:
+        for candidate in range(DEFAULT_WEB_PORT, DEFAULT_WEB_PORT + 100):
+            with socket.socket() as probe:
+                try:
+                    probe.bind(("127.0.0.1", candidate))
+                except OSError:
+                    continue
+                requested = str(candidate)
+                break
+        else:
+            raise RuntimeError("No free port for isolated cloud Paperless")
     try:
         port = (
             int(requested) if requested is not None else configured or DEFAULT_WEB_PORT
@@ -117,6 +132,8 @@ def docker(*args, show=False):
         COMPOSE_REMOVE_ORPHANS="false",
         SD6_WEB_PORT=str(web_port()),
     )
+    if CLOUD:
+        env.update(SD6_PAPERLESS_IMAGE=PROJECT + "/django:cloud", SD6_ACL_IMAGE=PROJECT + "/acl:cloud")
     result = subprocess.run(args, env=env, capture_output=True)
     if result.returncode:
         raise RuntimeError(
@@ -236,12 +253,14 @@ def check():
                 raise RuntimeError(
                     "OCR integration input missing/changed; review before reconnecting",
                 )
-        manifest = ocr / "build/multiformat-manifest.json"
-        pins = (ocr / "build/deployment-pins.env").read_text().splitlines()
+        cloud = binding.get("provider", "local") == "azure-document-intelligence"
+        manifest = ocr / ("build/cloud-manifest.json" if cloud else "build/multiformat-manifest.json")
+        pins = (ocr / ("build/cloud-pins.env" if cloud else "build/deployment-pins.env")).read_text().splitlines()
+        pin_name = "SD6_CLOUD_MANIFEST_SHA256=" if cloud else "SD6_MULTIFORMAT_MANIFEST_SHA256="
         measured = [
             line.split("=", 1)[1].strip().strip("'\"")
             for line in pins
-            if line.startswith("SD6_MULTIFORMAT_MANIFEST_SHA256=")
+            if line.startswith(pin_name)
         ]
         if (
             not manifest.is_file()
@@ -288,6 +307,8 @@ def compose(*args):
             "-f",
             str(REPO / "docker/compose/compose.sd6-integration.yaml"),
         ]
+    if (STATE / "cloud-networks.json").is_file():
+        result += ["-f", str(STATE / "cloud-networks.json")]
     return result + list(args)
 
 
@@ -350,6 +371,7 @@ def main():
             "paths",
         ],
     )
+    parser.add_argument("--cloud", action="store_true")
     args = parser.parse_args()
     if args.action == "setup":
         setup()

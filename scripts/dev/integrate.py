@@ -33,11 +33,18 @@ def main():
     parser.add_argument(
         "--ocr-state",
         type=Path,
-        required=True,
+        required=False,
         help="Explicit generated OCR state path, obtained with OCR paths.sh",
     )
+    parser.add_argument("--cloud", action="store_true")
     args = parser.parse_args()
     dev.check()
+    ocr_script = dev.REPO.parent / "ocr-service/scripts/dev/dev.py"
+    if not args.ocr_state:
+        command = [sys.executable, str(ocr_script), "paths"]
+        if args.cloud:
+            command.append("--cloud")
+        args.ocr_state = Path(subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip())
     ocr = args.ocr_state.expanduser().resolve()
     if ocr.stat().st_uid != os.getuid() or ocr.stat().st_mode & 0o077:
         raise RuntimeError(
@@ -52,11 +59,13 @@ def main():
     for relative, digest in record["files"].items():
         if hashlib.sha256((ocr / relative).read_bytes()).hexdigest() != digest:
             raise RuntimeError("OCR generated inputs changed; review before connecting")
-    pins = example(ocr / "build/deployment-pins.env")
-    pin = pins["SD6_MULTIFORMAT_MANIFEST_SHA256"].strip("'\"")
+    cloud = (ocr / "azure.env").is_file()
+    provider = "azure-document-intelligence" if cloud else "local"
+    pins = example(ocr / ("build/cloud-pins.env" if cloud else "build/deployment-pins.env"))
+    pin = pins["SD6_CLOUD_MANIFEST_SHA256" if cloud else "SD6_MULTIFORMAT_MANIFEST_SHA256"].strip("'\"")
     if not re.fullmatch("[a-f0-9]{64}", pin):
         raise RuntimeError("Build OCR first to obtain the measured engine pin")
-    manifest = ocr / "build/multiformat-manifest.json"
+    manifest = ocr / ("build/cloud-manifest.json" if cloud else "build/multiformat-manifest.json")
     if (
         not manifest.is_file()
         or hashlib.sha256(manifest.read_bytes()).hexdigest() != pin
@@ -72,11 +81,13 @@ def main():
         )
     if (dev.STATE / "integration.json").exists():
         existing = json.loads((dev.STATE / "integration.json").read_text())
-        if existing["ocr_state"] != str(ocr) or existing["pin"] != pin:
+        if existing["ocr_state"] != str(ocr) or existing["pin"] != pin or existing.get("provider", "local") != provider:
             raise RuntimeError(
                 "Existing integration binding differs; no automatic credential or engine replacement",
             )
         dev.config()
+        if args.cloud:
+            prepare_cloud_networks(ocr_script)
         sys.stdout.write("Existing integration preserved; no service changed\n")
         return
     os.umask(0o077)
@@ -123,14 +134,25 @@ def main():
         Acl__G5__Runtime__EngineDigest="e45d77e84c09faf22fea6d79533451a375922ea1ddb3833f989ec963ecfb320e",
         Acl__G5__Runtime__RegistryDigest=connector["registry_sha256"],
     )
+    django["PAPERLESS_OCR_SERVICE_CLOUD_POLICY_DIGEST"] = pin if cloud else ""
+    if cloud:
+        acl["Acl__G5__Runtime__CloudPolicyDigests__0"] = pin
     values = dict(
         SD6_OCR_INPUT_ROOT=ocr / "inputs",
         SD6_OCR_ARTIFACT_ROOT=ocr / "artifacts",
         SD6_CONNECTOR_ENV_FILE=dev.STATE / "connector.env",
         SD6_ACL_ENV_FILE=dev.STATE / "acl.env",
         SD6_CONNECTOR_SECRET_ROOT=private,
-        SD6_MULTIFORMAT_MANIFEST_SHA256=pin,
+        SD6_MULTIFORMAT_MANIFEST_SHA256="" if cloud else pin,
     )
+    project = connector.get("project") or (
+        "sd6-ocr-cloud-" + hashlib.sha256(str(ocr).encode()).hexdigest()[:12] if cloud else "sd6-ocr-dev")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]+", project):
+        raise RuntimeError("Invalid selected OCR project identity")
+    values.update(SD6_OCR_G5_NETWORK=project + "_g5", SD6_OCR_IAM_NETWORK=project + "_iam")
+    if cloud:
+        django.update(PAPERLESS_OCR_CLEAN="none", PAPERLESS_OCR_DESKEW="false",
+            PAPERLESS_OCR_ROTATE_PAGES="false", PAPERLESS_OCR_COLOR_CONVERSION_STRATEGY="RGB")
     for name, content in [
         ("connector.env", django),
         ("acl.env", acl),
@@ -150,15 +172,24 @@ def main():
     }
     dev.write(
         "integration.json",
-        json.dumps(dict(ocr_state=str(ocr), pin=pin, files=files), indent=2) + "\n",
+        json.dumps(dict(ocr_state=str(ocr), provider=provider, pin=pin, files=files), indent=2) + "\n",
     )
     dev.config()
+    if args.cloud:
+        prepare_cloud_networks(ocr_script)
     sys.stdout.write(
         "Optional G5/I8 connection prepared. No network/container/volume changed.\n",
     )
     sys.stdout.write(
         "Build the ACL with build.sh, then explicitly run up-integrated.sh to select remote OCR.\n",
     )
+
+
+def prepare_cloud_networks(ocr_script):
+    cloud_spec = importlib.util.spec_from_file_location("cloud_onboarding", ocr_script.with_name("cloud_onboarding.py"))
+    cloud_tools = importlib.util.module_from_spec(cloud_spec)
+    cloud_spec.loader.exec_module(cloud_tools)
+    cloud_tools.ensure_networks(dev, ["default", "connector"])
 
 
 if __name__ == "__main__":

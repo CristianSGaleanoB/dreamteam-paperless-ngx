@@ -38,13 +38,28 @@ services:
     build:
       context: ../../..
       dockerfile: paperless-ngx/PaperlessAcl/Dockerfile
-    image: sd6-paperless-dev/acl:local
+    image: ${SD6_ACL_IMAGE:-sd6-paperless-dev/acl:local}
     user: '1654:1654'
+    # A named-user ACL makes the host transport input mode 0640. G3 requires
+    # owner-only signing keys; stage identical bytes privately as the runtime UID.
+    tmpfs:
+      - /run/acl-signing:rw,noexec,nosuid,nodev,uid=1654,gid=1654,mode=0700,size=64k
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        key_dir=$$(mktemp -d /run/acl-signing/key.XXXXXXXXXX)
+        cat /run/ocr-acl/event-signing.pem > "$$key_dir/event-signing.pem"
+        export Acl__G5__Runtime__SigningKeyFile="$$key_dir/event-signing.pem"
+        exec "$$@"
+      - --
+    command: [dotnet, PaperlessAcl.Service.dll]
     env_file:
       - path: ${SD6_ACL_ENV_FILE:?Run integrate.sh}
         required: true
     environment:
-      Acl__G5__Runtime__MultiformatEngineDigest: ${SD6_MULTIFORMAT_MANIFEST_SHA256:?Build OCR first}
+      Acl__G5__Runtime__MultiformatEngineDigest: ${SD6_MULTIFORMAT_MANIFEST_SHA256:-}
     volumes:
       - type: bind
         source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/acl
@@ -67,5 +82,5 @@ networks:
     labels:
       com.sd6.state: ${SD6_DEV_STATE:?Run setup.sh}
       com.sd6.use: development-only
-  ocr-g5: {external: true, name: sd6-ocr-dev_g5}
-  ocr-iam: {external: true, name: sd6-ocr-dev_iam}
+  ocr-g5: {external: true, name: '${SD6_OCR_G5_NETWORK:-sd6-ocr-dev_g5}'}
+  ocr-iam: {external: true, name: '${SD6_OCR_IAM_NETWORK:-sd6-ocr-dev_iam}'}

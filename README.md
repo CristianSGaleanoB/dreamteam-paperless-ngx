@@ -24,8 +24,11 @@ does not require OCR Service to be cloned or running. Remote OCR is an optional
 connection to a separate `sd6-ocr-dev` project. The existing `sd6-ocr-local`
 deployment and all its private configuration, data and launchers are preserved.
 
-This onboarding is **IMPLEMENTED / static verification only**. Clean image builds,
-actual startup and synthetic remote OCR E2E remain **NOT VERIFIED**. Secret
+This onboarding is **IMPLEMENTED**, with independent startup and scoped synthetic
+integrated UI ingestion **VERIFIED** on 2026-11-24. See the
+[incident report](../specs/verification/ocr-processing-incident-2026-11-24.md) for
+eight representative formats, remaining legacy/UI defects and non-green regressions.
+Clean image builds and complete qualification remain **NOT VERIFIED**. Secret
 provisioning is a **Critical-review draft**, for local development only.
 
 ### Prerequisites
@@ -127,6 +130,26 @@ after source changes. Applying a rebuilt image to an existing container needs a
 separately reviewed targeted recreation; ordinary `up` does not silently deploy it.
 
 ### Optional remote OCR integration
+
+For the isolated Azure F0 environment, follow the sibling OCR service's
+[cloud Quick Start](../ocr-service/README.md#azure-f0-isolated-submissions-paused).
+Then, from this checkout:
+
+```sh
+./scripts/dev/cloud.sh setup
+./scripts/dev/cloud.sh integrate
+./scripts/dev/cloud.sh build
+./scripts/dev/cloud.sh up-integrated
+```
+
+Cloud commands preserve the existing local environment and save a separate project,
+state, volumes, image names and free web port (18001 preferred). Integration discovers
+the selected OCR networks and measured policy; Azure credentials stay in OCR Service.
+Only after explicit synthetic-data/security/F0-budget authorization, run
+`./scripts/dev/cloud.sh test --authorize-f0-single-page` to upload one generated
+synthetic page through Paperless and pause submissions afterward. Real Azure and
+the integrated cloud runtime still require that qualification. The commands below
+retain their existing local OCR behavior.
 
 First clone `ocr-service` beside `paperless-ngx` and
 prepare/start OCR in its own project:
