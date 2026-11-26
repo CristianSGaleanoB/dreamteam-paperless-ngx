@@ -36,6 +36,31 @@ public sealed class G5RequestPreparationTests
         request["snapshot"] = JsonNode.Parse(vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText());
     }
 
+    [Fact]
+    public void CloudWrapperRequiresTrustedPolicyAndPreservesLocalWrapperMeaning()
+    {
+        var vector = JsonNode.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors/g5.v6.json")))!;
+        var pin = vector["policy_manifest_digest"]!.GetValue<string>();
+        var registered = new G5Contracts(Catalog, vector["engine_digest"]!.GetValue<string>(),
+            vector["multiformat_engine_digest"]!.GetValue<string>(), [new(new("azure-document-intelligence", 1, pin), pin)]);
+        var snapshot = vector["request"]!["snapshot"]!;
+        var options = snapshot["effective_options"]!.DeepClone();
+        options["languages"] = "eng";
+        var wrapper = new JsonObject { ["protocol"] = G5RequestPreparation.CloudOptionsProtocol,
+            ["effective_options"] = options, ["archive_intent"] = true,
+            ["document_options"] = snapshot["document_options"]!.DeepClone(),
+            ["execution_policy"] = snapshot["execution_policy"]!.DeepClone() };
+        Assert.Throws<ContractException>(() => preparation.ResolveSnapshot(wrapper.ToJsonString()));
+        var cloud = new G5RequestPreparation(registered).ResolveSnapshot(wrapper.ToJsonString());
+        using var parsed = JsonDocument.Parse(cloud.CanonicalJson);
+        Assert.Equal(G5Contracts.CloudSchemaId, G5Contracts.SchemaForSnapshot(parsed.RootElement));
+        Assert.Equal(pin, parsed.RootElement.GetProperty("engine_manifest").GetProperty("digest").GetString());
+        wrapper["protocol"] = G5RequestPreparation.MultiformatOptionsProtocol;
+        wrapper.Remove("execution_policy");
+        using var local = JsonDocument.Parse(new G5RequestPreparation(registered).ResolveSnapshot(wrapper.ToJsonString()).CanonicalJson);
+        Assert.Equal(G5Contracts.MultiformatSchemaId, G5Contracts.SchemaForSnapshot(local.RootElement));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

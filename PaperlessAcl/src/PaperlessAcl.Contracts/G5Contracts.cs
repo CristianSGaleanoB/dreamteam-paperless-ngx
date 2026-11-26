@@ -19,6 +19,7 @@ public sealed class G5Contracts
     public const string DocumentSchemaId = "urn:sd6:ocr:g5:v4";
     public const string DocumentProfileId = "general-document";
     public const string MultiformatSchemaId = "urn:sd6:ocr:g5:v5";
+    public const string CloudSchemaId = "urn:sd6:ocr:g5:v6";
     private readonly EventContracts schemas;
     private readonly string engineDigest;
     public string ProfileDigest { get; }
@@ -30,13 +31,33 @@ public sealed class G5Contracts
     public IReadOnlySet<string> MultiformatInputMediaTypes { get; }
     public string EngineDigest => engineDigest;
     public string MultiformatEngineDigest { get; }
+    public string CloudProfileDigest { get; }
+    public IReadOnlySet<string> CloudInputMediaTypes { get; }
+    private readonly Dictionary<string, CloudExecutionBinding> cloudPolicies = new(StringComparer.Ordinal);
+    private readonly bool localPoliciesEnabled;
+
+    /// <summary>Validates cloud intent without local pins; old local intent remains disabled in this instance.</summary>
+    public static G5Contracts ForCloud(string directory, IEnumerable<CloudExecutionBinding> cloudBindings)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBindings);
+        return new(directory, null, null, cloudBindings, false);
+    }
 
     public G5Contracts(string directory, string expectedEngineDigest, string? expectedMultiformatEngineDigest = null)
+        : this(directory, expectedEngineDigest, expectedMultiformatEngineDigest, null, true) { }
+
+    public G5Contracts(string directory, string expectedEngineDigest, string? expectedMultiformatEngineDigest,
+        IEnumerable<CloudExecutionBinding>? cloudBindings)
+        : this(directory, expectedEngineDigest, expectedMultiformatEngineDigest, cloudBindings, true) { }
+
+    private G5Contracts(string directory, string? expectedEngineDigest, string? expectedMultiformatEngineDigest,
+        IEnumerable<CloudExecutionBinding>? cloudBindings, bool localPoliciesEnabled)
     {
+        this.localPoliciesEnabled = localPoliciesEnabled;
         schemas = new EventContracts(directory);
-        schemas.ValidateSchema("urn:sd6:ocr:definitions:v1#/$defs/sha256_digest",
+        if (localPoliciesEnabled) schemas.ValidateSchema("urn:sd6:ocr:definitions:v1#/$defs/sha256_digest",
             JsonSerializer.SerializeToElement(expectedEngineDigest));
-        engineDigest = expectedEngineDigest;
+        engineDigest = expectedEngineDigest ?? "";
         MultiformatEngineDigest = expectedMultiformatEngineDigest ?? "";
         if (MultiformatEngineDigest.Length > 0) schemas.ValidateSchema("urn:sd6:ocr:definitions:v1#/$defs/sha256_digest",
             JsonSerializer.SerializeToElement(MultiformatEngineDigest));
@@ -60,13 +81,29 @@ public sealed class G5Contracts
         MultiformatInputMediaTypes = parsedMultiformat is null ? new HashSet<string>(StringComparer.Ordinal) :
             parsedMultiformat.RootElement.GetProperty("input").GetProperty("media_types").EnumerateArray()
                 .Select(media => media.GetString()!).ToHashSet(StringComparer.Ordinal);
+        var cloudPath = Path.Combine(directory, "profiles", "general-document.v3.json");
+        var cloud = File.Exists(cloudPath) ? File.ReadAllText(cloudPath) : null;
+        CloudProfileDigest = cloud is null ? "" : JsonCanonicalization.Digest(cloud);
+        using var parsedCloud = cloud is null ? null : JsonDocument.Parse(cloud);
+        CloudInputMediaTypes = parsedCloud is null ? new HashSet<string>(StringComparer.Ordinal) :
+            parsedCloud.RootElement.GetProperty("input").GetProperty("media_types").EnumerateArray()
+                .Select(media => media.GetString()!).ToHashSet(StringComparer.Ordinal);
+        foreach (var binding in cloudBindings ?? [])
+        {
+            if (binding is null || binding.Policy is null || CloudProfileDigest.Length == 0)
+                throw new ContractException("CLOUD_POLICY_REGISTRY");
+            schemas.ValidateSchema(CloudSchemaId + "#/$defs/execution_policy", JsonSerializer.SerializeToElement(binding.Policy));
+            schemas.ValidateSchema("urn:sd6:ocr:definitions:v1#/$defs/sha256_digest", JsonSerializer.SerializeToElement(binding.EngineManifestDigest));
+            if (!cloudPolicies.TryAdd(binding.Policy.ManifestDigest, binding)) throw new ContractException("CLOUD_POLICY_REGISTRY");
+        }
+        if (!localPoliciesEnabled && cloudPolicies.Count == 0) throw new ContractException("CLOUD_POLICY_REGISTRY");
     }
 
     public static bool IsGeneralSnapshot(JsonElement snapshot) => snapshot.ValueKind == JsonValueKind.Object &&
         snapshot.TryGetProperty("profile", out var profile) && profile.ValueKind == JsonValueKind.Object &&
         profile.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is GeneralProfileId or DocumentProfileId;
 
-    public static bool IsGeneralSchema(string? schemaId) => schemaId is GeneralSchemaId or DocumentSchemaId or MultiformatSchemaId;
+    public static bool IsGeneralSchema(string? schemaId) => schemaId is GeneralSchemaId or DocumentSchemaId or MultiformatSchemaId or CloudSchemaId;
 
     public static string SchemaForSnapshot(JsonElement snapshot)
     {
@@ -76,8 +113,8 @@ public sealed class G5Contracts
         var profile = id.GetString();
         return profile switch
         {
-            DocumentProfileId => value.TryGetProperty("revision", out var revision) && revision.TryGetInt32(out var number) && number == 2
-                ? MultiformatSchemaId : DocumentSchemaId,
+            DocumentProfileId => value.TryGetProperty("revision", out var revision) && revision.TryGetInt32(out var number)
+                ? number switch { 2 => MultiformatSchemaId, 3 => CloudSchemaId, _ => DocumentSchemaId } : DocumentSchemaId,
             GeneralProfileId => GeneralSchemaId,
             "raster-pdf-force-eng-ingest" => IntakeSchemaId,
             _ => SchemaId
@@ -86,7 +123,7 @@ public sealed class G5Contracts
 
     public static int EventVersion(string schemaId) => schemaId switch
     {
-        MultiformatSchemaId => 6, DocumentSchemaId => 5, GeneralSchemaId => 4, IntakeSchemaId => 3, _ => 2
+        CloudSchemaId => 7, MultiformatSchemaId => 6, DocumentSchemaId => 5, GeneralSchemaId => 4, IntakeSchemaId => 3, _ => 2
     };
 
     public G5Snapshot ReadSnapshot(string raw)
@@ -103,10 +140,19 @@ public sealed class G5Contracts
         schemas.ValidateSchema(schema + "#/$defs/snapshot", original.RootElement);
         schemas.ValidateSchema(schema + "#/$defs/snapshot", document.RootElement);
         var value = document.RootElement;
+        if (schema != CloudSchemaId && !localPoliciesEnabled) throw new ContractException("LOCAL_POLICY_DISABLED");
         if (value.GetProperty("profile").GetProperty("semantic_digest").GetString() !=
-            (schema == MultiformatSchemaId ? MultiformatProfileDigest : schema == DocumentSchemaId ? DocumentProfileDigest : general ? GeneralProfileDigest : intake ? IntakeProfileDigest : ProfileDigest))
+            (schema == CloudSchemaId ? CloudProfileDigest : schema == MultiformatSchemaId ? MultiformatProfileDigest : schema == DocumentSchemaId ? DocumentProfileDigest : general ? GeneralProfileDigest : intake ? IntakeProfileDigest : ProfileDigest))
             throw new ContractException("PROFILE_BINDING");
-        if (value.GetProperty("engine_manifest").GetProperty("digest").GetString() != (schema == MultiformatSchemaId ? MultiformatEngineDigest : engineDigest))
+        if (schema == CloudSchemaId)
+        {
+            if (cloudPolicies.Count == 0) throw new ContractException("CLOUD_POLICY_DISABLED");
+            var policy = value.GetProperty("execution_policy").Deserialize<CloudExecutionPolicy>() ?? throw new ContractException("CLOUD_POLICY_BINDING");
+            if (!cloudPolicies.TryGetValue(policy.ManifestDigest, out var binding) || binding.Policy != policy ||
+                binding.EngineManifestDigest != value.GetProperty("engine_manifest").GetProperty("digest").GetString())
+                throw new ContractException("CLOUD_POLICY_BINDING");
+        }
+        else if (value.GetProperty("engine_manifest").GetProperty("digest").GetString() != (schema == MultiformatSchemaId ? MultiformatEngineDigest : engineDigest))
             throw new ContractException("ENGINE_BINDING");
         if (general)
         {
@@ -127,7 +173,7 @@ public sealed class G5Contracts
         var schema = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("schema_id", out var id) &&
             id.ValueKind == JsonValueKind.String ? id.GetString() switch
             {
-                IntakeSchemaId => IntakeSchemaId, GeneralSchemaId => GeneralSchemaId, DocumentSchemaId => DocumentSchemaId, MultiformatSchemaId => MultiformatSchemaId, _ => SchemaId
+                IntakeSchemaId => IntakeSchemaId, GeneralSchemaId => GeneralSchemaId, DocumentSchemaId => DocumentSchemaId, MultiformatSchemaId => MultiformatSchemaId, CloudSchemaId => CloudSchemaId, _ => SchemaId
             } : SchemaId;
         if (IsGeneralSchema(schema) && Encoding.UTF8.GetByteCount(raw) > OcrProtocol.MaximumEventBytes)
             throw new ContractException("EVENT_TOO_LARGE");
@@ -149,14 +195,14 @@ public sealed class G5Contracts
             throw new ContractException("INPUT_BINDING");
         if (IsGeneralSchema(schema) && value.GetProperty("event_type").GetString() == "OcrCompleted" &&
             value.GetProperty("payload").GetProperty("archive").GetProperty("present").GetBoolean() !=
-            (schema == MultiformatSchemaId ? DocumentExtraction.RequiresArchive(value.GetProperty("snapshot"),
+            (schema is MultiformatSchemaId or CloudSchemaId ? DocumentExtraction.RequiresArchive(value.GetProperty("snapshot"),
                 DocumentExtraction.Read(value.GetProperty("payload").GetProperty("extraction"),
                     value.GetProperty("payload").GetProperty("archive").GetProperty("present").GetBoolean())) :
                 value.GetProperty("snapshot").GetProperty("required_outputs").GetProperty("archive_intent").GetBoolean()))
             throw new ContractException("OUTPUT_INTENT");
-        if (schema is DocumentSchemaId or MultiformatSchemaId && value.GetProperty("event_type").GetString() == "DocumentReceived")
+        if (schema is DocumentSchemaId or MultiformatSchemaId or CloudSchemaId && value.GetProperty("event_type").GetString() == "DocumentReceived")
             RequireInputMedia(value.GetProperty("payload").GetProperty("input"), schema);
-        if (schema == MultiformatSchemaId && value.GetProperty("event_type").GetString() == "DocumentReceived")
+        if (schema is MultiformatSchemaId or CloudSchemaId && value.GetProperty("event_type").GetString() == "DocumentReceived")
         {
             var media = value.GetProperty("payload").GetProperty("input").GetProperty("media_type").GetString()!;
             var policy = value.GetProperty("snapshot").GetProperty("document_options").GetProperty("archive_policy").GetString();
@@ -167,19 +213,20 @@ public sealed class G5Contracts
                 raster && (policy is not ("auto" or "always" or "never") || intent != (policy != "never")))
                 throw new ContractException("EXTRACTION_ARCHIVE_POLICY");
         }
-        if (schema == MultiformatSchemaId && value.GetProperty("event_type").GetString() == "OcrCompleted")
+        if (schema is MultiformatSchemaId or CloudSchemaId && value.GetProperty("event_type").GetString() == "OcrCompleted")
         {
             var payload = value.GetProperty("payload");
             var extraction = DocumentExtraction.Read(payload.GetProperty("extraction"), payload.GetProperty("archive").GetProperty("present").GetBoolean());
-            if (!MultiformatInputMediaTypes.Contains(extraction.SourceMediaType)) throw new ContractException("EXTRACTION_BINDING");
+            if (!(schema == CloudSchemaId ? CloudInputMediaTypes : MultiformatInputMediaTypes).Contains(extraction.SourceMediaType))
+                throw new ContractException("EXTRACTION_BINDING");
         }
         return canonical;
     }
 
     private void RequireInputMedia(JsonElement descriptor, string schemaId)
     {
-        if (schemaId is DocumentSchemaId or MultiformatSchemaId &&
-            !(schemaId == MultiformatSchemaId ? MultiformatInputMediaTypes : DocumentInputMediaTypes)
+        if (schemaId is DocumentSchemaId or MultiformatSchemaId or CloudSchemaId &&
+            !(schemaId == CloudSchemaId ? CloudInputMediaTypes : schemaId == MultiformatSchemaId ? MultiformatInputMediaTypes : DocumentInputMediaTypes)
                 .Contains(descriptor.GetProperty("media_type").GetString()!))
             throw new ContractException("UNSUPPORTED_PROFILE");
     }
@@ -187,7 +234,7 @@ public sealed class G5Contracts
     public void ValidateInputContent(JsonElement descriptor, ReadOnlySpan<byte> content, string schemaId)
     {
         RequireInputMedia(descriptor, schemaId);
-        if (schemaId == MultiformatSchemaId) MultiformatInputValidation.Validate(descriptor.GetProperty("media_type").GetString()!, content);
+        if (schemaId is MultiformatSchemaId or CloudSchemaId) MultiformatInputValidation.Validate(descriptor.GetProperty("media_type").GetString()!, content);
         else InputMediaValidation.Validate(descriptor.GetProperty("media_type").GetString()!, content);
     }
 
@@ -196,7 +243,7 @@ public sealed class G5Contracts
         if (request.GetProperty("event_type").GetString() != "DocumentReceived" ||
             outcome.GetProperty("event_type").GetString() == "DocumentReceived")
             throw new ContractException("OUTCOME_TYPE");
-        if (request.GetProperty("schema_id").GetString() == MultiformatSchemaId &&
+        if (request.GetProperty("schema_id").GetString() is MultiformatSchemaId or CloudSchemaId &&
             outcome.GetProperty("event_type").GetString() == "OcrCompleted" &&
             request.GetProperty("payload").GetProperty("input").GetProperty("media_type").GetString() !=
                 outcome.GetProperty("payload").GetProperty("extraction").GetProperty("source_media_type").GetString())
@@ -240,7 +287,7 @@ public sealed class G5Contracts
 
     public void VerifyArtifact(JsonElement artifact, ReadOnlySpan<byte> content, string schemaId)
     {
-        if (schemaId is not (SchemaId or IntakeSchemaId or GeneralSchemaId or DocumentSchemaId or MultiformatSchemaId)) throw new ContractException("SCHEMA_INVALID");
+        if (schemaId is not (SchemaId or IntakeSchemaId or GeneralSchemaId or DocumentSchemaId or MultiformatSchemaId or CloudSchemaId)) throw new ContractException("SCHEMA_INVALID");
         var canonical = JsonCanonicalization.Canonicalize(artifact.GetRawText());
         schemas.ValidateSchema(schemaId + "#/$defs/artifact", artifact);
         using var document = JsonDocument.Parse(canonical);

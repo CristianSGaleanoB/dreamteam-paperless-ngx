@@ -126,10 +126,12 @@ def test_text_intake_dispatches_new_profile_without_calling_legacy_extraction(
             _intake.reset(token)
 
 
-def test_multiformat_snapshot_preserves_resolved_processing_context(settings):
+@pytest.mark.parametrize("cloud_pin", ["", "a" * 64])
+def test_multiformat_snapshot_preserves_resolved_processing_context(settings, cloud_pin):
     settings.OCR_SERVICE_PROFILE = "general-multiformat"
     settings.TIME_ZONE = "America/La_Paz"
     settings.EMAIL_PARSE_DEFAULT_LAYOUT = 2
+    settings.OCR_SERVICE_CLOUD_POLICY_DIGEST = cloud_pin
     config = SimpleNamespace(
         mode="auto",
         language="eng",
@@ -151,7 +153,17 @@ def test_multiformat_snapshot_preserves_resolved_processing_context(settings):
             file_name="report.docx",
         ),
     )
-    assert value["protocol"] == "paperless-ocr-options/3"
+    assert value["protocol"] == (
+        "paperless-ocr-options/4" if cloud_pin else "paperless-ocr-options/3"
+    )
+    if cloud_pin:
+        assert value["execution_policy"] == {
+            "provider_id": "azure-document-intelligence",
+            "revision": 1,
+            "manifest_digest": cloud_pin,
+        }
+    else:
+        assert "execution_policy" not in value
     assert value["document_options"] == {
         "file_name": "report.docx",
         "time_zone": "America/La_Paz",

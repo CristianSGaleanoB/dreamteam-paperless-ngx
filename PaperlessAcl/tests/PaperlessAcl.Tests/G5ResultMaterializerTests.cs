@@ -50,6 +50,36 @@ public sealed class G5ResultMaterializerTests
     private G5ResultMaterializer Subject() => new(contracts, artifacts);
 
     [Fact]
+    public async Task CloudReceiptMaterializesExtractionThroughTheExistingCheckedArtifactPath()
+    {
+        var vector = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v6.json")))!;
+        var pin = vector["policy_manifest_digest"]!.GetValue<string>();
+        var cloudContracts = new G5Contracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64), null,
+            [new(new("azure-document-intelligence", 1, pin), pin)]);
+        var bytes = Convert.FromBase64String(vector["input_content_base64"]!.GetValue<string>());
+        var descriptor = JsonNode.Parse(artifacts.Add("processing_input", bytes).GetRawText())!;
+        descriptor["media_type"] = "image/jpeg";
+        var snapshot = vector["request"]!["snapshot"]!.DeepClone();
+        snapshot["engine_manifest"]!["digest"] = pin;
+        var cloudIntent = intent with { Snapshot = snapshot.ToJsonString(), Input = JsonSerializer.SerializeToElement(descriptor) };
+        var request = new G5RequestPreparation(cloudContracts).Prepare(cloudIntent.Context, cloudIntent.Snapshot, cloudIntent.Input, bytes, 120);
+        var completed = JsonNode.Parse(request)!;
+        completed["event_type"] = "OcrCompleted";
+        completed["event_id"] = receipt.EventId;
+        completed["causation_id"] = intent.Context.EventId;
+        completed["producer"] = "ocr-service";
+        completed["payload"] = vector["completed"]!["payload"]!.DeepClone();
+        completed["payload"]!["archive"]!["artifact"] = JsonNode.Parse(artifacts.Add("working_archive", "%PDF-synthetic-output"u8.ToArray()).GetRawText());
+        var raw = cloudContracts.Read(completed.ToJsonString());
+        var result = await new G5ResultMaterializer(cloudContracts, artifacts).MaterializeAsync(cloudIntent,
+            receipt with { BodyDigest = Digest(raw) }, raw);
+        Assert.NotNull(result.Extraction);
+        Assert.Equal("image/jpeg", result.Extraction.SourceMediaType);
+        Assert.Equal(1, result.Extraction.SourceFrameCount);
+        Assert.Equal(new[] { "processing_input", "working_archive" }, artifacts.Reads);
+    }
+
+    [Fact]
     public async Task DocumentJpegReceiptMaterializesExistingTextAndPdfOutputsWithOriginalInputBinding()
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v4.json")));

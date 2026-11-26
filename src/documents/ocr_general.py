@@ -21,6 +21,7 @@ DOCUMENT_REPROCESS_ROUTE = "general-document-reprocess-v1"
 DOCUMENT_INTAKE_ROUTE = "general-document-intake-v1"
 MULTIFORMAT_PROFILE = "general-multiformat"
 MULTIFORMAT_OPTIONS_PROTOCOL = "paperless-ocr-options/3"
+CLOUD_OPTIONS_PROTOCOL = "paperless-ocr-options/4"
 MULTIFORMAT_INTAKE_ROUTE = "general-multiformat-intake-v1"
 MULTIFORMAT_REPROCESS_ROUTE = "general-multiformat-reprocess-v1"
 
@@ -108,10 +109,10 @@ def media_types_for_intent(intent, route_revision):
     try:
         snapshot = json.loads(intent["snapshot"])
         media = intent["input"]["media_type"]
-        if snapshot["protocol"] != (
-            MULTIFORMAT_OPTIONS_PROTOCOL
+        if snapshot["protocol"] not in (
+            {MULTIFORMAT_OPTIONS_PROTOCOL, CLOUD_OPTIONS_PROTOCOL}
             if route_revision in {MULTIFORMAT_REPROCESS_ROUTE, MULTIFORMAT_INTAKE_ROUTE}
-            else DOCUMENT_OPTIONS_PROTOCOL
+            else {DOCUMENT_OPTIONS_PROTOCOL}
         ) or media not in input_media_types(
             profile=MULTIFORMAT_PROFILE
             if route_revision in {MULTIFORMAT_REPROCESS_ROUTE, MULTIFORMAT_INTAKE_ROUTE}
@@ -200,6 +201,16 @@ def options_snapshot(
             "archive_policy": archive_policy
             or ("always" if archive_intent else "never"),
         }
+        cloud_pin = getattr(settings, "OCR_SERVICE_CLOUD_POLICY_DIGEST", "")
+        if cloud_pin:
+            if not isinstance(cloud_pin, str) or len(cloud_pin) != 64 or not set(cloud_pin) <= set("0123456789abcdef"):
+                raise CoordinationConflict("OCR_CLOUD_POLICY_CONFIGURATION")
+            value["protocol"] = CLOUD_OPTIONS_PROTOCOL
+            value["execution_policy"] = {
+                "provider_id": "azure-document-intelligence",
+                "revision": 1,
+                "manifest_digest": cloud_pin,
+            }
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -382,7 +393,11 @@ def extraction_for_attempt(attempt):
             raise ValueError
         outcome = json.loads(receipt.body)
         if (
-            outcome["schema_id"] != "urn:sd6:ocr:g5:v5"
+            outcome["schema_id"] != (
+                "urn:sd6:ocr:g5:v6"
+                if json.loads(json.loads(attempt.request_body)["snapshot"])["protocol"] == CLOUD_OPTIONS_PROTOCOL
+                else "urn:sd6:ocr:g5:v5"
+            )
             or outcome["event_type"] != "OcrCompleted"
         ):
             raise ValueError
@@ -505,19 +520,24 @@ def checked_result(
         intent = json.loads(attempt.request_body)
         outcome = json.loads(receipt.body)
         context = intent["context"]
+        snapshot = json.loads(intent["snapshot"])
+        cloud = is_multiformat(attempt) and snapshot["protocol"] == CLOUD_OPTIONS_PROTOCOL
         expected_schema = (
-            "urn:sd6:ocr:g5:v5"
+            "urn:sd6:ocr:g5:v6"
+            if cloud
+            else "urn:sd6:ocr:g5:v5"
             if is_multiformat(attempt)
             else "urn:sd6:ocr:g5:v4"
             if is_document(attempt)
             else "urn:sd6:ocr:g5:v3"
         )
         expected_version = (
-            6 if is_multiformat(attempt) else 5 if is_document(attempt) else 4
+            7 if cloud else 6 if is_multiformat(attempt) else 5 if is_document(attempt) else 4
         )
-        snapshot = json.loads(intent["snapshot"])
         expected_protocol = (
-            MULTIFORMAT_OPTIONS_PROTOCOL
+            CLOUD_OPTIONS_PROTOCOL
+            if cloud
+            else MULTIFORMAT_OPTIONS_PROTOCOL
             if is_multiformat(attempt)
             else DOCUMENT_OPTIONS_PROTOCOL
             if is_document(attempt)
@@ -540,6 +560,7 @@ def checked_result(
             or outcome["schema_id"] != expected_schema
             or outcome["event_version"] != expected_version
             or snapshot["protocol"] != expected_protocol
+            or cloud and outcome["snapshot"]["execution_policy"] != snapshot["execution_policy"]
             or outcome["event_type"] != "OcrCompleted"
             or result["receipt_digest"] != receipt.body_digest
             or result["input_digest"] != input_digest

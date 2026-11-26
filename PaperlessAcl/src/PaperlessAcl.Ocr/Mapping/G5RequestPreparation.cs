@@ -17,10 +17,11 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
     public const string GeneralOptionsProtocol = "paperless-ocr-options/1";
     public const string DocumentOptionsProtocol = "paperless-ocr-options/2";
     public const string MultiformatOptionsProtocol = "paperless-ocr-options/3";
+    public const string CloudOptionsProtocol = "paperless-ocr-options/4";
 
     public static bool IsGeneralOptions(JsonElement value) => value.ValueKind == JsonValueKind.Object &&
         value.TryGetProperty("protocol", out var protocol) && protocol.ValueKind == JsonValueKind.String &&
-        protocol.GetString() is GeneralOptionsProtocol or DocumentOptionsProtocol or MultiformatOptionsProtocol;
+        protocol.GetString() is GeneralOptionsProtocol or DocumentOptionsProtocol or MultiformatOptionsProtocol or CloudOptionsProtocol;
 
     /// <summary>Translates resolved Django settings into a pinned service snapshot. The caller
     /// owns archive intent; profile and engine identity are supplied by the existing ACL runtime.</summary>
@@ -29,9 +30,10 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
         using var parsed = JsonDocument.Parse(JsonCanonicalization.Canonicalize(supplied));
         if (!IsGeneralOptions(parsed.RootElement)) return contracts.ReadSnapshot(supplied);
         var root = parsed.RootElement;
-        var multiformat = root.GetProperty("protocol").GetString() == MultiformatOptionsProtocol;
+        var cloud = root.GetProperty("protocol").GetString() == CloudOptionsProtocol;
+        var multiformat = cloud || root.GetProperty("protocol").GetString() == MultiformatOptionsProtocol;
         var documentInput = multiformat || root.GetProperty("protocol").GetString() == DocumentOptionsProtocol;
-        if (root.EnumerateObject().Count() != (multiformat ? 4 : 3) || !root.TryGetProperty("effective_options", out var rawOptions) ||
+        if (root.EnumerateObject().Count() != (cloud ? 5 : multiformat ? 4 : 3) || !root.TryGetProperty("effective_options", out var rawOptions) ||
             rawOptions.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("archive_intent", out var archive) || archive.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new ContractException("GENERAL_OPTIONS");
@@ -39,16 +41,22 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
         if (options["languages"] is not JsonValue language || !language.TryGetValue<string>(out var languages) || languages is null)
             throw new ContractException("GENERAL_OPTIONS");
         options["languages"] = JsonSerializer.SerializeToNode(languages.Split('+', StringSplitOptions.None));
+        CloudExecutionPolicy? policy = null;
+        if (cloud)
+        {
+            if (!root.TryGetProperty("execution_policy", out var suppliedPolicy)) throw new ContractException("GENERAL_OPTIONS");
+            policy = suppliedPolicy.Deserialize<CloudExecutionPolicy>() ?? throw new ContractException("GENERAL_OPTIONS");
+        }
         var snapshot = JsonSerializer.Serialize(new
         {
             digest_algorithm = "sha256-jcs/1",
             profile = new
             {
                 id = documentInput ? G5Contracts.DocumentProfileId : G5Contracts.GeneralProfileId,
-                revision = multiformat ? 2 : 1,
-                semantic_digest = multiformat ? contracts.MultiformatProfileDigest : documentInput ? contracts.DocumentProfileDigest : contracts.GeneralProfileDigest
+                revision = cloud ? 3 : multiformat ? 2 : 1,
+                semantic_digest = cloud ? contracts.CloudProfileDigest : multiformat ? contracts.MultiformatProfileDigest : documentInput ? contracts.DocumentProfileDigest : contracts.GeneralProfileDigest
             },
-            engine_manifest = new { algorithm = "sha256", digest = multiformat ? contracts.MultiformatEngineDigest : contracts.EngineDigest },
+            engine_manifest = new { algorithm = "sha256", digest = cloud ? policy!.ManifestDigest : multiformat ? contracts.MultiformatEngineDigest : contracts.EngineDigest },
             effective_options = options,
             required_outputs = new { text = true, archive_intent = archive.GetBoolean() }
         });
@@ -57,6 +65,7 @@ public sealed class G5RequestPreparation(G5Contracts contracts)
             if (!root.TryGetProperty("document_options", out var documentOptions)) throw new ContractException("GENERAL_OPTIONS");
             var value = JsonNode.Parse(snapshot)!.AsObject();
             value["document_options"] = JsonNode.Parse(documentOptions.GetRawText());
+            if (cloud) value["execution_policy"] = root.GetProperty("execution_policy").Deserialize<JsonNode>();
             snapshot = value.ToJsonString();
         }
         return contracts.ReadSnapshot(snapshot);

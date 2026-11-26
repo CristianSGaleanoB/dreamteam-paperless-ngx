@@ -52,7 +52,7 @@ public sealed class G5ResultMaterializer(G5Contracts contracts, IG5Materializati
         ct.ThrowIfCancellationRequested();
         return new(intent.Context.RequestId, intent.Context.AttemptGeneration, receipt.ReceiptId,
             receipt.BodyDigest, inputDigest, completed.GetProperty("options_digest").GetString()!, text, archive,
-            completed.GetProperty("schema_id").GetString() == G5Contracts.MultiformatSchemaId
+            completed.GetProperty("schema_id").GetString() is G5Contracts.MultiformatSchemaId or G5Contracts.CloudSchemaId
                 ? DocumentExtraction.Read(payload.GetProperty("extraction"), archive is not null) : null);
 
         async Task<byte[]> Read(JsonElement descriptor, string role)
