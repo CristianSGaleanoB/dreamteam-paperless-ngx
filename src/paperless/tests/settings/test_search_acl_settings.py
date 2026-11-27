@@ -71,6 +71,7 @@ def test_enabled_settings_read_overrides(
     [
         ("PAPERLESS_SEARCH_ACL_URL", None),
         ("PAPERLESS_SEARCH_ACL_URL", "http://acl.example"),
+        ("PAPERLESS_SEARCH_ACL_URL", "https://acl.example:abc"),
         ("PAPERLESS_SEARCH_ACL_URL", "https://user:password@acl.example"),
         ("PAPERLESS_SEARCH_ACL_URL", "https://acl.example?x=1"),
         ("PAPERLESS_SEARCH_ACL_URL", "https://acl.example#x"),

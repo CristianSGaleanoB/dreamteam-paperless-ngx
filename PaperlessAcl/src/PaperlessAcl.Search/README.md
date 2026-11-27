@@ -109,8 +109,9 @@ details out of domain models.
 The authoritative US-024 query contract is
 `search-service/docs/interfaces/search/search-api.v1.yaml` (merged into Search
 `sprint-1` at `101788f`). The source remains a review draft, not operational
-approval. The ACL host exposes only candidate search, default off. No indexing,
-Django integration or OCR behavior is introduced here.
+approval. The ACL host exposes only candidate search, default off. Django calls it
+when `PAPERLESS_SEARCH_ACL_ENABLED` is set; see `docs/configuration.md`. No
+indexing or OCR behavior is introduced here.
 
 ## Query operations
 

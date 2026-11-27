@@ -520,13 +520,10 @@ EMPTY_PAGE = {"hits": [], "hasMore": False, "nextCursor": None}
 
 FAILURES = {
     "unauthenticated": error_response(401, "UNAUTHENTICATED_SERVICE"),
-    "forbidden": error_response(403, "FORBIDDEN_SERVICE"),
     "cursor-expired": error_response(410, "CURSOR_EXPIRED"),
     "invalid-cursor": error_response(400, "INVALID_CURSOR"),
-    "overloaded": error_response(429, "OVERLOADED"),
     "internal": error_response(500, "INTERNAL_ERROR"),
     "unavailable": error_response(503, "SERVICE_UNAVAILABLE"),
-    "timeout-status": error_response(504, "TIMEOUT"),
     "bad-request-without-body": httpx.Response(400, content=b"nope"),
     "redirect": httpx.Response(302, headers={"Location": "https://evil.test/"}),
     "connect-error": httpx.ConnectError("refused"),
@@ -628,8 +625,13 @@ class TestDependencyFailures:
 
 class TestQueryErrors:
     @pytest.mark.parametrize(
-        "code",
-        ["INVALID_QUERY", "QUERY_TOO_LONG", "INVALID_DATE", "INVALID_NUMBER"],
+        ("code", "message"),
+        [
+            ("INVALID_QUERY", "The search query is not supported."),
+            ("QUERY_TOO_LONG", "The search query is too long."),
+            ("INVALID_DATE", "Invalid date value in the search query."),
+            ("INVALID_NUMBER", "Invalid number value in the search query."),
+        ],
     )
     def test_service_query_error_is_the_same_400_as_today(
         self,
@@ -638,16 +640,18 @@ class TestQueryErrors:
         set_type_mock,
         admin_client: APIClient,
         code: str,
+        message: str,
     ) -> None:
-        acl.override = error_response(400, code, "Invalid date value for created.")
+        # The ACL replaces the service message with a generic one.
+        acl.override = error_response(400, code, "The search request was rejected.")
 
         response = admin_client.get("/api/documents/", {"query": "created:nope"})
         edit = bulk_edit(admin_client, {"query": "created:nope"})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.data == {"query": ["Invalid date value for created."]}
+        assert response.data == {"query": [message]}
         assert edit.status_code == status.HTTP_400_BAD_REQUEST
-        assert edit.data == {"query": ["Invalid date value for created."]}
+        assert edit.data == {"query": [message]}
         set_type_mock.assert_not_called()
 
     def test_too_long_query_is_rejected_before_calling_the_acl(

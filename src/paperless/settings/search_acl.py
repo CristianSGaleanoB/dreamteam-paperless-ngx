@@ -30,6 +30,10 @@ class SearchAclSettings:
 def _https_url(name: str) -> str:
     value = os.getenv(name, "")
     parsed = urlsplit(value)
+    try:
+        parsed.port
+    except ValueError as e:
+        raise ImproperlyConfigured(f"{name} has an invalid port.") from e
     if (
         parsed.scheme != "https"
         or not parsed.hostname

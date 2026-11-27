@@ -45,9 +45,13 @@ _PAGE_LIMIT: Final = 1000
 _MAXIMUM_RESPONSE_BYTES: Final = 1024 * 1024
 # The 400 codes the user can fix by editing the query. Any other error, an
 # invalid cursor included, is a failure of the integration.
-_QUERY_ERROR_CODES: Final = frozenset(
-    {"INVALID_QUERY", "QUERY_TOO_LONG", "INVALID_DATE", "INVALID_NUMBER"},
-)
+# The ACL sends a generic message, so the user-facing text comes from the code.
+_QUERY_ERRORS = {
+    "INVALID_QUERY": _("The search query is not supported."),
+    "QUERY_TOO_LONG": _("The search query is too long."),
+    "INVALID_DATE": _("Invalid date value in the search query."),
+    "INVALID_NUMBER": _("Invalid number value in the search query."),
+}
 
 
 class SearchUnavailable(APIException):
@@ -233,8 +237,9 @@ def _raise_error(http_status: int, body: bytes) -> None:
     """Raise the user's query error, or a dependency failure for anything else."""
     if http_status == status.HTTP_400_BAD_REQUEST:
         error = json.loads(body)
-        if isinstance(error, dict) and str(error.get("code")) in _QUERY_ERROR_CODES:
-            raise SearchQueryError(str(error.get("message")))
+        code = str(error.get("code")) if isinstance(error, dict) else ""
+        if code in _QUERY_ERRORS:
+            raise SearchQueryError(str(_QUERY_ERRORS[code]))
     raise _DependencyFailure(f"search returned {http_status}")
 
 

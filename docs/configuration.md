@@ -1363,6 +1363,9 @@ be used with caution!
 
 ### Search delegation {#search-delegation}
 
+Relative dates such as `created:today` are resolved by Search Service, so set its
+`SearchAuthentication__QueryTimeZone` to the same value as `PAPERLESS_TIME_ZONE`.
+
 Paperless can send the text, title and advanced searches of the document list,
 and of bulk selections built from those searches, to the Search ACL instead of
 the local index. The ACL only proposes candidates: Paperless still applies its
