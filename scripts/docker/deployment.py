@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Independent Paperless development environment; never loads repository .env files."""
+"""Independent Paperless Docker operations; never loads repository .env files."""
 
 import argparse
 import errno
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -15,30 +16,59 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from operation_lock import locked
+
 REPO = Path(__file__).resolve().parents[2]
-PROJECT = "sd6-paperless-dev"
+COMPONENT = 'paperless'
 DEFAULT_WEB_PORT = 18000
 identity = hashlib.sha256(str(REPO).encode()).hexdigest()[:12]
-CLOUD = "--cloud" in sys.argv
-if CLOUD:
-    PROJECT = "sd6-paperless-cloud-" + identity
-    DEFAULT_WEB_PORT = 18001
 STATE = (
     Path(
         os.environ.get(
-            "SD6_PAPERLESS_DEV_STATE",
-            str(
-                Path(
-                    os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")),
-                )
-                / "sd6"
-                / (("paperless-cloud-" if CLOUD else "paperless-") + identity),
+            "SD6_PAPERLESS_STATE",
+            os.environ.get(
+                "SD6_PAPERLESS_DEV_STATE",
+                str(
+                    Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+                    / "sd6" / ("paperless-" + identity),
+                ),
             ),
         ),
     )
     .expanduser()
     .resolve()
 )
+
+# Existing installations keep their saved identity and therefore their volumes.
+# An explicit conflicting project still fails check(); it never migrates implicitly.
+recorded_project = "paperless"
+if (STATE / "ready.json").is_file():
+    recorded_project = json.loads((STATE / "ready.json").read_text()).get(
+        "project", "sd6-paperless-dev",
+    )
+PROJECT = os.environ.get(
+    "SD6_PAPERLESS_PROJECT",
+    os.environ.get("SD6_PAPERLESS_DEV_PROJECT", recorded_project),
+)
+if not re.fullmatch(r"[a-z0-9][a-z0-9_-]+", PROJECT):
+    raise RuntimeError("Invalid Paperless Compose project identity")
+
+RESOURCE_VOLUMES = ['data', 'media', 'pgdata', 'redisdata', 'export', 'consume']
+RESOURCE_NETWORKS = ['default', 'connector']
+RESOURCE_PROJECT = recorded_project
+if (STATE / "ready.json").is_file():
+    RESOURCE_PROJECT = json.loads((STATE / "ready.json").read_text()).get("retained_project", PROJECT)
+else:
+    RESOURCE_PROJECT = PROJECT
+
+
+def read_ocr_binding(state):
+    spec = importlib.util.spec_from_file_location(
+        "sd6_paperless_ocr_binding", REPO / "scripts/docker/ocr_configuration.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.read_binding(REPO, state)
 
 
 def web_port():
@@ -60,17 +90,6 @@ def web_port():
                 "Generated PAPERLESS_URL must include its saved port; state preserved",
             )
     requested = os.environ.get("SD6_WEB_PORT")
-    if CLOUD and configured is None and requested is None:
-        for candidate in range(DEFAULT_WEB_PORT, DEFAULT_WEB_PORT + 100):
-            with socket.socket() as probe:
-                try:
-                    probe.bind(("127.0.0.1", candidate))
-                except OSError:
-                    continue
-                requested = str(candidate)
-                break
-        else:
-            raise RuntimeError("No free port for isolated cloud Paperless")
     try:
         port = (
             int(requested) if requested is not None else configured or DEFAULT_WEB_PORT
@@ -92,6 +111,7 @@ def web_port():
 def check_port_available():
     port = web_port()
     with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(("127.0.0.1", port))
         except OSError as error:
@@ -132,8 +152,11 @@ def docker(*args, show=False):
         COMPOSE_REMOVE_ORPHANS="false",
         SD6_WEB_PORT=str(web_port()),
     )
-    if CLOUD:
-        env.update(SD6_PAPERLESS_IMAGE=PROJECT + "/django:cloud", SD6_ACL_IMAGE=PROJECT + "/acl:cloud")
+    if os.environ.get("SD6_ACL_BUILD_CONTEXT"):
+        context = Path(os.environ["SD6_ACL_BUILD_CONTEXT"]).expanduser().resolve()
+        if not (context / "paperless-ngx/PaperlessAcl/Dockerfile").is_file():
+            raise RuntimeError("SD6_ACL_BUILD_CONTEXT must contain the prepared source layout")
+        env["SD6_ACL_BUILD_CONTEXT"] = str(context)
     result = subprocess.run(args, env=env, capture_output=True)
     if result.returncode:
         raise RuntimeError(
@@ -152,7 +175,7 @@ def docker(*args, show=False):
 
 def setup():
     if STATE.is_relative_to(REPO):
-        raise RuntimeError("Keep private development state outside the repository")
+        raise RuntimeError("Keep private Docker state outside the repository")
     if STATE.exists():
         check()
         sys.stdout.write(("Existing configuration preserved: " + str(STATE)) + "\n")
@@ -193,7 +216,9 @@ def setup():
     )
     write(
         "compose.env",
-        f"SD6_DEV_STATE='{STATE}'\nSD6_DB_PASSWORD='{password}'\nSD6_PAPERLESS_ENV_FILE='{STATE / 'paperless.env'}'\nSD6_WEB_PORT='{port}'\n",
+        # Keep the interpolation alias for older Compose clients, which eagerly
+        # evaluate nested required substitutions even when SD6_STATE is present.
+        f"SD6_STATE='{STATE}'\nSD6_DEV_STATE='{STATE}'\nSD6_DB_PASSWORD='{password}'\nSD6_PAPERLESS_ENV_FILE='{STATE / 'paperless.env'}'\nSD6_WEB_PORT='{port}'\n",
     )
     write(
         "login.txt",
@@ -205,7 +230,8 @@ def setup():
     }
     write(
         "ready.json",
-        json.dumps(dict(repository=str(REPO), files=record), indent=2) + "\n",
+        json.dumps(dict(repository=str(REPO), project=PROJECT, files=record), indent=2)
+        + "\n",
     )
     sys.stdout.write(("Generated private configuration: " + str(STATE)) + "\n")
     sys.stdout.write(
@@ -213,7 +239,7 @@ def setup():
     )
 
 
-def check():
+def check(*, refresh_manifest=False):
     if not (STATE / "ready.json").is_file():
         raise RuntimeError(
             "Run setup.sh; partial state is preserved for manual inspection",
@@ -222,7 +248,12 @@ def check():
         raise RuntimeError(
             "Private state directory must be owned by this user and mode 0700",
         )
+    migration = STATE / "project-migration.json"
+    if migration.exists() and json.loads(migration.read_text()).get("phase") in {"pending", "restoring"}:
+        raise RuntimeError("Project metadata migration interrupted; use migrate-project.sh --rollback before operation")
     record = json.loads((STATE / "ready.json").read_text())
+    if record.get("project", "sd6-paperless-dev") != PROJECT:
+        raise RuntimeError("Private state belongs to a different Compose project")
     if record["repository"] != str(REPO):
         raise RuntimeError("State belongs to another checkout")
     for name, digest in record["files"].items():
@@ -253,22 +284,15 @@ def check():
                 raise RuntimeError(
                     "OCR integration input missing/changed; review before reconnecting",
                 )
-        cloud = binding.get("provider", "local") == "azure-document-intelligence"
-        manifest = ocr / ("build/cloud-manifest.json" if cloud else "build/multiformat-manifest.json")
-        pins = (ocr / ("build/cloud-pins.env" if cloud else "build/deployment-pins.env")).read_text().splitlines()
-        pin_name = "SD6_CLOUD_MANIFEST_SHA256=" if cloud else "SD6_MULTIFORMAT_MANIFEST_SHA256="
-        measured = [
-            line.split("=", 1)[1].strip().strip("'\"")
-            for line in pins
-            if line.startswith(pin_name)
-        ]
-        if (
-            not manifest.is_file()
-            or hashlib.sha256(manifest.read_bytes()).hexdigest() != binding["pin"]
-            or measured != [binding["pin"]]
+        current = read_ocr_binding(ocr)
+        if not refresh_manifest and (
+            current["pin"] != binding["pin"]
+            or current["provider"] != binding.get("provider", "local")
+            or current["local_pin"] != binding.get("local_pin", binding["pin"])
+            or current["cloud_pin"] != binding.get("cloud_pin", "")
         ):
             raise RuntimeError(
-                "OCR measured manifest/pin changed; existing integration requires review",
+                "OCR provider/manifest binding changed; run integrate.sh before application recreation",
             )
         for name, digest in binding["files"].items():
             path = STATE / name
@@ -298,21 +322,25 @@ def compose(*args):
         "-f",
         str(REPO / "docker/compose/docker-compose.postgres-tika.yml"),
         "-f",
-        str(REPO / "docker/compose/compose.sd6-dev.yaml"),
+        str(REPO / "docker/compose/compose.runtime.yaml"),
     ]
     if (STATE / "integration.json").exists():
         result += [
             "--env-file",
             str(STATE / "integration-compose.env"),
             "-f",
-            str(REPO / "docker/compose/compose.sd6-integration.yaml"),
+            str(REPO / "docker/compose/compose.integration.yaml"),
         ]
-    if (STATE / "cloud-networks.json").is_file():
-        result += ["-f", str(STATE / "cloud-networks.json")]
+    if (STATE / "retained-resources.env").is_file():
+        result += ["--env-file", str(STATE / "retained-resources.env"), "-f", str(REPO / "docker/compose/compose.retained-resources.yaml")]
     return result + list(args)
 
 
 def claim():
+    if RESOURCE_PROJECT != PROJECT:
+        from project_migration import verify_resources, verify_writers
+        verify_resources(sys.modules[__name__], RESOURCE_PROJECT)
+        verify_writers(sys.modules[__name__], RESOURCE_PROJECT, PROJECT)
     for kind in ["container", "volume", "network"]:
         listing = docker(
             "docker",
@@ -324,7 +352,7 @@ def claim():
         )
         if listing.strip() and not (STATE / "docker-owned").is_file():
             raise RuntimeError(
-                "Existing development resources have no ownership marker; refusing adoption",
+                "Existing Compose resources have no ownership marker; refusing adoption",
             )
         for identifier in listing.decode().split():
             field = ".Config.Labels" if kind == "container" else ".Labels"
@@ -338,7 +366,7 @@ def claim():
             )
             if label.decode().strip() != str(STATE):
                 raise RuntimeError(
-                    "Development resource belongs to another state directory; refusing adoption",
+                    "Compose resource belongs to another state directory; refusing adoption",
                 )
     if not (STATE / "docker-owned").exists():
         write("docker-owned", str(REPO))
@@ -369,9 +397,9 @@ def main():
             "logs",
             "stop",
             "paths",
+            "project",
         ],
     )
-    parser.add_argument("--cloud", action="store_true")
     args = parser.parse_args()
     if args.action == "setup":
         setup()
@@ -379,13 +407,16 @@ def main():
     if args.action == "paths":
         sys.stdout.write(str(STATE) + "\n")
         return
+    if args.action == "project":
+        print(PROJECT)
+        return
     model = config()
     if args.action == "config":
         return
     claim()
     if args.action == "build":
         docker(*compose("build"), show=True)
-        docker(*compose("pull", "db", "broker", "tika", "gotenberg"), show=True)
+        docker(*compose("pull", "--policy", "missing", "db", "broker", "tika", "gotenberg"), show=True)
         sys.stdout.write("Images prepared; no stack started.\n")
     elif args.action in ["up", "up-integrated"]:
         if args.action == "up-integrated" and "acl" not in model["services"]:
@@ -425,7 +456,6 @@ def main():
                     "broker",
                     "tika",
                     "gotenberg",
-                    "acl",
                 ),
                 show=True,
             )
@@ -439,6 +469,7 @@ def main():
                     "--pull",
                     "never",
                     "--wait",
+                    "acl",
                     "webserver",
                 ),
                 show=True,
@@ -523,7 +554,11 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if len(sys.argv) > 1 and sys.argv[1] in {"paths", "project", "--help", "-h"}:
+            main()
+        else:
+            with locked(STATE, REPO):
+                main()
     except RuntimeError as error:
         sys.stderr.write(("FAILED: " + str(error)) + "\n")
         sys.exit(1)

@@ -1,4 +1,4 @@
-# Optional connection to an independently running sd6-ocr-dev project.
+# Optional connection to an independently running OCR project.
 # This file never changes sd6-ocr-local or creates replacement OCR infrastructure.
 services:
   webserver:
@@ -33,12 +33,12 @@ services:
       acl: {condition: service_started}
   acl:
     labels:
-      com.sd6.state: ${SD6_DEV_STATE:?Run setup.sh}
-      com.sd6.use: development-only
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
     build:
-      context: ../../..
+      context: ${SD6_ACL_BUILD_CONTEXT:-../../..}
       dockerfile: paperless-ngx/PaperlessAcl/Dockerfile
-    image: ${SD6_ACL_IMAGE:-sd6-paperless-dev/acl:local}
+    image: ${SD6_ACL_IMAGE:-${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/acl:local}
     user: '1654:1654'
     # A named-user ACL makes the host transport input mode 0640. G3 requires
     # owner-only signing keys; stage identical bytes privately as the runtime UID.
@@ -80,7 +80,7 @@ networks:
   connector:
     internal: true
     labels:
-      com.sd6.state: ${SD6_DEV_STATE:?Run setup.sh}
-      com.sd6.use: development-only
-  ocr-g5: {external: true, name: '${SD6_OCR_G5_NETWORK:-sd6-ocr-dev_g5}'}
-  ocr-iam: {external: true, name: '${SD6_OCR_IAM_NETWORK:-sd6-ocr-dev_iam}'}
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+  ocr-g5: {external: true, name: '${SD6_OCR_G5_NETWORK:?Run scripts/docker/integrate.sh}'}
+  ocr-iam: {external: true, name: '${SD6_OCR_IAM_NETWORK:?Run scripts/docker/integrate.sh}'}

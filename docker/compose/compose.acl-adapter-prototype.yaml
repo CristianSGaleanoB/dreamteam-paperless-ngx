@@ -1,12 +1,13 @@
 # Override: OCR delegation to the ACL without touching upstream compose.
 # Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.acl-override.yml \
-#     -f PaperlessAcl/docker-compose.acl.yml up -d --build
+#   Historical prototype only; not the supported G5 integration.
+#   Use docker-compose.postgres-tika.yml first, then compose.acl-adapter-prototype.yaml
+#   and compose.acl-prototype.yaml from this directory.
 services:
   webserver:
     image: paperless-ngx:local
     build:
-      context: .
+      context: ../..
       dockerfile: Dockerfile
     environment:
       PAPERLESS_OCR_ACL_ENABLED: 1

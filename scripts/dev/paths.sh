@@ -1,4 +1,4 @@
 #!/bin/sh
+# Compatibility entry point; use scripts/docker/ for new automation.
 set -eu
-export PYTHONDONTWRITEBYTECODE=1
-exec python3 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/dev.py" paths "$@"
+exec "$(CDPATH= cd -- "$(dirname -- "$0")/../docker" && pwd)/paths.sh" "$@"

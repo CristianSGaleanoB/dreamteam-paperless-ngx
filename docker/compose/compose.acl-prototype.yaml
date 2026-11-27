@@ -11,7 +11,7 @@ services:
     ports:
       - "8080:8080"
     env_file:
-      - PaperlessAcl/acl.aws.env
+      - ../../PaperlessAcl/acl.aws.env
     environment:
       - Acl__MaxRetries=2
       - Acl__TimeoutSeconds=120
