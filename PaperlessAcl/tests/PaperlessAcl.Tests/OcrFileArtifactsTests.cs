@@ -1,15 +1,16 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Mapping;
 using PaperlessAcl.Service;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5FileArtifactsTests : IDisposable
+public sealed class OcrFileArtifactsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("g5-artifact-tests-").FullName;
     private readonly string requestId = Guid.NewGuid().ToString();
@@ -18,14 +19,14 @@ public sealed class G5FileArtifactsTests : IDisposable
     private string Blob => Path.Combine(root, "ocr", requestId, "processing_input", artifactId);
     private string Control => Path.Combine(root, "ocr-control", requestId);
 
-    private G5Intent Intent() => new(new G5RequestContext(Guid.NewGuid().ToString(), requestId,
+    private OcrIntent Intent() => new(new OcrRequestContext(Guid.NewGuid().ToString(), requestId,
         Guid.NewGuid().ToString(), "1", 1, "compare"), "{}", JsonSerializer.SerializeToElement(new
         {
             artifact_id = artifactId, role = "processing_input", media_type = "application/pdf",
             byte_length = Content.Length, digest = Convert.ToHexStringLower(SHA256.HashData(Content))
         }), 120, DateTimeOffset.UtcNow.AddMinutes(2));
 
-    public G5FileArtifactsTests()
+    public OcrFileArtifactsTests()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Blob)!);
         Directory.CreateDirectory(Path.Combine(Control, "holds"));
@@ -34,10 +35,10 @@ public sealed class G5FileArtifactsTests : IDisposable
             "{\"role\":\"acl_obligation\",\"released\":false}");
     }
 
-    private G5FileArtifacts Reader() => new(Options.Create(new G5RuntimeOptions { ArtifactRoot = root }),
-        new G5Contracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64)));
+    private OcrFileArtifacts Reader() => new(Options.Create(new OcrConnectorOptions { ArtifactRoot = root }),
+        new OcrEventContracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64)));
 
-    private G5Intent GeneralIntent(byte[] content)
+    private OcrIntent GeneralIntent(byte[] content)
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v3.json")));
         return Intent() with
@@ -51,9 +52,9 @@ public sealed class G5FileArtifactsTests : IDisposable
         };
     }
 
-    private G5FileArtifacts GeneralReader(int maximum) => new(Options.Create(new G5RuntimeOptions
+    private OcrFileArtifacts GeneralReader(int maximum) => new(Options.Create(new OcrConnectorOptions
         { ArtifactRoot = root, MaximumInputBytes = maximum }),
-        new G5Contracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64)));
+        new OcrEventContracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64)));
 
     [Fact]
     public async Task DocumentJpegUsesItsVersionedDescriptorAndRetainsHeldInputIntegrity()

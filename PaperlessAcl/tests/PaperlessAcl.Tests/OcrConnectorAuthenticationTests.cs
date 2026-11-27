@@ -17,7 +17,7 @@ using PaperlessAcl.Service;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5ConnectorAuthenticationTests
+public sealed class OcrConnectorAuthenticationTests
 {
     private const string Authority = "https://keycloak.invalid/realms/ocr-svc6";
 
@@ -34,7 +34,7 @@ public sealed class G5ConnectorAuthenticationTests
     public void Default_off_registers_no_authentication()
     {
         var services = new ServiceCollection();
-        Assert.False(services.AddG5ConnectorAuthentication(new ConfigurationBuilder().Build()));
+        Assert.False(services.AddOcrConnectorAuthentication(new ConfigurationBuilder().Build()));
         Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IAuthenticationService));
     }
 
@@ -56,7 +56,7 @@ public sealed class G5ConnectorAuthenticationTests
         var settings = Settings();
         settings["Acl:G5:" + field] = value;
         builder.Configuration.AddInMemoryCollection(settings);
-        builder.Services.AddG5ConnectorAuthentication(builder.Configuration);
+        builder.Services.AddOcrConnectorAuthentication(builder.Configuration);
         await using var app = builder.Build();
         await Assert.ThrowsAsync<Microsoft.Extensions.Options.OptionsValidationException>(() => app.StartAsync());
     }
@@ -82,8 +82,8 @@ public sealed class G5ConnectorAuthenticationTests
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(Settings());
-        Assert.True(builder.Services.AddG5ConnectorAuthentication(builder.Configuration));
-        builder.Services.Configure<JwtBearerOptions>(G5ConnectorAuthentication.Scheme, jwt =>
+        Assert.True(builder.Services.AddOcrConnectorAuthentication(builder.Configuration));
+        builder.Services.Configure<JwtBearerOptions>(OcrConnectorAuthentication.Scheme, jwt =>
         {
             var metadata = new OpenIdConnectConfiguration { Issuer = Authority };
             metadata.SigningKeys.Add(key);
@@ -93,7 +93,7 @@ public sealed class G5ConnectorAuthenticationTests
         app.UseAuthentication();
         app.UseAuthorization();
         var calls = 0;
-        app.MapPost("/probe", () => { calls++; return "accepted"; }).RequireAuthorization(G5ConnectorAuthentication.Policy);
+        app.MapPost("/probe", () => { calls++; return "accepted"; }).RequireAuthorization(OcrConnectorAuthentication.Policy);
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()), Timeout = TimeSpan.FromSeconds(10) };
         var now = DateTime.UtcNow;

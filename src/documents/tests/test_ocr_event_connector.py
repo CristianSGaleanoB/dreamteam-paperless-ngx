@@ -13,11 +13,11 @@ from django.utils import timezone
 from documents.ocr_delivery import DeliveryConflict
 from documents.ocr_delivery_models import OcrDeliveryAttempt
 from documents.ocr_delivery_models import OcrDeliveryReceipt
-from documents.ocr_g5_connector import G5DjangoConnector
-from documents.ocr_g5_connector import G5HttpClient
-from documents.ocr_g5_connector import G5ReceiptStore
-from documents.ocr_g5_connector import configured_connector
-from documents.ocr_g5_connector import raise_for_failed_outcome
+from documents.ocr_event_connector import OcrConnectorHttpClient
+from documents.ocr_event_connector import OcrDeliveryCoordinator
+from documents.ocr_event_connector import OcrReceiptStore
+from documents.ocr_event_connector import configured_connector
+from documents.ocr_event_connector import raise_for_failed_outcome
 from documents.tests.test_ocr_delivery import CATALOG
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -39,10 +39,10 @@ def lane():
         "deadline_seconds": 120,
         "admission_expires_at": (timezone.now() + timedelta(seconds=120)).isoformat(),
     }
-    store = G5ReceiptStore(CATALOG)
+    store = OcrReceiptStore(CATALOG)
     attempt = store.register_intent(intent, route_revision="g5-connector-v1")
     client = Mock()
-    connector = G5DjangoConnector(store, client, enabled=True)
+    connector = OcrDeliveryCoordinator(store, client, enabled=True)
     return store, attempt, client, connector
 
 
@@ -67,7 +67,7 @@ def test_default_off_has_no_http_or_database_effect(lane, monkeypatch):
     monkeypatch.delenv("PAPERLESS_OCR_G5_CONNECTOR_ENABLED", raising=False)
     assert configured_connector(store) is None
     with pytest.raises(ValueError, match="CONNECTOR_DISABLED"):
-        G5DjangoConnector(store, client).dispatch(attempt.pk)
+        OcrDeliveryCoordinator(store, client).dispatch(attempt.pk)
     client.call.assert_not_called()
     assert store.get(attempt.pk).send_count == 0
 
@@ -111,7 +111,7 @@ def test_rejection_is_durable_and_does_not_consume_another_send(lane):
     evidence = saved.recovery_metadata["g5_publication"]
     assert evidence["safe_code"] == "INPUT_CONTENT"
     assert evidence["no_publication"] is True
-    restarted = G5DjangoConnector(G5ReceiptStore(CATALOG), client, enabled=True)
+    restarted = OcrDeliveryCoordinator(OcrReceiptStore(CATALOG), client, enabled=True)
     assert restarted.dispatch(attempt.pk) == "rejected"
     assert client.call.call_count == 1
     assert restarted.store.get(attempt.pk).send_count == 1
@@ -320,7 +320,7 @@ def test_outer_transaction_cannot_publish_or_confirm_uncommitted_records(lane):
 def test_reopened_store_preserves_intent_and_detects_corruption(lane):
     _, attempt, client, _ = lane
     OcrDeliveryAttempt.objects.filter(pk=attempt.pk).update(request_body="{}")
-    connector = G5DjangoConnector(G5ReceiptStore(CATALOG), client, enabled=True)
+    connector = OcrDeliveryCoordinator(OcrReceiptStore(CATALOG), client, enabled=True)
     with pytest.raises(DeliveryConflict, match="INTENT_CORRUPT"):
         connector.dispatch(attempt.pk)
     client.call.assert_not_called()
@@ -355,7 +355,7 @@ def test_acl_http_failure_preserves_only_bounded_known_error_code(
     body,
     expected,
 ):
-    client = object.__new__(G5HttpClient)
+    client = object.__new__(OcrConnectorHttpClient)
     client.endpoint = "https://acl.invalid/api/ocr/g5/intake"
     client.authority = "https://iam.invalid/realm"
     client.timeout = 2
@@ -384,7 +384,7 @@ def test_acl_http_failure_preserves_only_bounded_known_error_code(
 
 
 def test_materialization_success_keeps_exact_unicode_text_and_archive(tmp_path):
-    client = object.__new__(G5HttpClient)
+    client = object.__new__(OcrConnectorHttpClient)
     client.endpoint = "https://acl.invalid/api/ocr/g5/intake"
     client.authority = "https://iam.invalid/realm"
     client.timeout = 2

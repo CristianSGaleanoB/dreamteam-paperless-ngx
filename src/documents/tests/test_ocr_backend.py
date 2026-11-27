@@ -16,18 +16,18 @@ from django.test import override_settings
 
 from documents import tasks
 from documents.ocr_application import stage_materialized_result
-from documents.ocr_application_receipts import G5ApplicationStore
+from documents.ocr_application_receipts import OcrApplicationStore
 from documents.ocr_coordination import CoordinationConflict
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_coordination_models import OcrIntake
 from documents.ocr_delivery_models import OcrDeliveryAttempt
-from documents.ocr_g5_connector import G5HttpClient
+from documents.ocr_event_connector import OcrConnectorHttpClient
 from documents.ocr_intake import _intake
 from documents.ocr_intake import allocate
 from documents.ocr_intake import intake_task
 from documents.ocr_intake import parser_for_intake
 from documents.ocr_intake import register
-from documents.ocr_reprocess_connector import G5ApplicationConnector
+from documents.ocr_reprocess_connector import OcrApplicationConnector
 from documents.ocr_reprocess_connector import admit_reprocess
 from documents.tests.test_ocr_canonical_application import application
 from documents.tests.test_ocr_coordination import operation
@@ -339,7 +339,7 @@ def test_availability_probe_falls_back_only_for_pre_registration_availability(ki
 
     from documents.ocr_backend import RemoteUnavailableBeforeAdmission
 
-    client = object.__new__(G5HttpClient)
+    client = object.__new__(OcrConnectorHttpClient)
     client.endpoint = "https://acl.invalid/api/ocr/g5"
     client.timeout = 2
     client.opener = Mock()
@@ -393,10 +393,10 @@ def test_definitive_connector_rejection_preserves_post_reservation_fallback_gate
 ):
     _, document, user = admission
     request_id = admit_reprocess([document.pk], user)["ocr_application_id"]
-    store = G5ApplicationStore(CATALOG)
+    store = OcrApplicationStore(CATALOG)
     client = Mock()
     client.call.return_value = {"status": "rejected"}
-    connector = G5ApplicationConnector(store, client, enabled=True)
+    connector = OcrApplicationConnector(store, client, enabled=True)
     assert connector.dispatch(request_id) == "rejected"
     attempt = store.get(request_id)
     assert attempt.send_count == 1

@@ -1,19 +1,20 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Mapping;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5ConnectorTests
+public sealed class OcrConnectorTests
 {
     private readonly FakeTransport transport = new();
     private readonly FakeArtifacts artifacts = new();
-    private readonly G5Intent intent;
-    private readonly G5Contracts contracts;
+    private readonly OcrIntent intent;
+    private readonly OcrEventContracts contracts;
 
-    public G5ConnectorTests()
+    public OcrConnectorTests()
     {
         var catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
         contracts = new(catalog, new string('a', 64));
@@ -28,7 +29,7 @@ public sealed class G5ConnectorTests
             120, DateTimeOffset.UtcNow.AddMinutes(2));
     }
 
-    private G5Connector Connector() => new(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8);
+    private OcrEventConnector Connector() => new(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8);
 
     [Fact]
     public async Task Truncated_pdf_is_rejected_before_transport_for_multiformat_intake()
@@ -36,7 +37,7 @@ public sealed class G5ConnectorTests
         var catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v5.json")));
         var root = vector.RootElement;
-        var validation = new G5Contracts(catalog, root.GetProperty("engine_digest").GetString()!,
+        var validation = new OcrEventContracts(catalog, root.GetProperty("engine_digest").GetString()!,
             root.GetProperty("multiformat_engine_digest").GetString());
         var request = root.GetProperty("request");
         artifacts.Content = Convert.FromBase64String("JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgaHR0cDovL3d3dy5yZXBvcg==");
@@ -52,7 +53,7 @@ public sealed class G5ConnectorTests
             Snapshot = request.GetProperty("snapshot").GetRawText(),
             Input = JsonSerializer.SerializeToElement(descriptor)
         };
-        var connector = new G5Connector(validation, transport, artifacts, TimeSpan.FromSeconds(60), 8);
+        var connector = new OcrEventConnector(validation, transport, artifacts, TimeSpan.FromSeconds(60), 8);
 
         var result = await connector.ExecuteIntakeAsync(new(3, "dispatch", intake, Reservation), "paperless-django-ocr");
 
@@ -63,7 +64,7 @@ public sealed class G5ConnectorTests
         Assert.Equal(0, transport.Reads);
     }
 
-    private (G5Intent Other, G5Delivery Delivery) OtherDelivery()
+    private (OcrIntent Other, OcrDelivery Delivery) OtherDelivery()
     {
         var other = intent with { Context = intent.Context with { RequestId = Guid.NewGuid().ToString(), EventId = Guid.NewGuid().ToString() } };
         var outcome = JsonNode.Parse(Outcome())!;
@@ -76,7 +77,7 @@ public sealed class G5ConnectorTests
     public async Task Deferred_capacity_preserves_the_matching_waiter_and_never_acknowledges_for_another_request()
     {
         var (other, delivery) = OtherDelivery();
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
         transport.Deliveries = [delivery];
         Assert.Equal("none", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).Status);
         Assert.Equal("RECEIPT_CAPACITY", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).SafeCode);
@@ -92,25 +93,27 @@ public sealed class G5ConnectorTests
         var catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v5.json")));
         var root = vector.RootElement;
-        var generalContracts = new G5Contracts(catalog, root.GetProperty("engine_digest").GetString()!,
+        var generalContracts = new OcrEventContracts(catalog, root.GetProperty("engine_digest").GetString()!,
             root.GetProperty("multiformat_engine_digest").GetString());
         var request = root.GetProperty("request");
-        var general = new G5Intent(new(request.GetProperty("event_id").GetString()!,
+        var general = new OcrIntent(new(request.GetProperty("event_id").GetString()!,
             request.GetProperty("request_id").GetString()!, request.GetProperty("correlation_id").GetString()!,
             request.GetProperty("target").GetProperty("document_id").GetString()!,
             request.GetProperty("attempt_generation").GetInt64(), "authoritative"),
             request.GetProperty("snapshot").GetRawText(), request.GetProperty("payload").GetProperty("input").Clone(),
             request.GetProperty("payload").GetProperty("deadline_seconds").GetInt32(), DateTimeOffset.UtcNow.AddMinutes(2));
         artifacts.Content = Convert.FromBase64String(root.GetProperty("input_content_base64").GetString()!);
-        transport.Deliveries = [new("7-0", root.GetProperty("completed").GetRawText(), 7, null)];
-        var connector = new G5Connector(generalContracts, transport, artifacts, TimeSpan.FromSeconds(60), 8);
+        var completed = JsonNode.Parse(root.GetProperty("completed").GetRawText())!;
+        completed["purpose"] = general.Context.Purpose;
+        transport.Deliveries = [new("7-0", completed.ToJsonString(), 7, null)];
+        var connector = new OcrEventConnector(generalContracts, transport, artifacts, TimeSpan.FromSeconds(60), 8);
 
         var candidate = await connector.ExecuteReprocessAsync(new(2, "receive", general), "paperless-django-ocr");
 
         Assert.Equal("received", candidate.Disposition);
         Assert.Null(candidate.SafeCode);
         Assert.Equal(0, transport.Acknowledged);
-        var confirmation = new G5ConnectorRequest(2, "confirm", general,
+        var confirmation = new OcrConnectorRequest(2, "confirm", general,
             ConfirmationHandle: candidate.ConfirmationHandle,
             Receipt: new(1, candidate.EventId, candidate.BodyDigest!, "received"));
         Assert.Equal("acknowledged", (await connector.ExecuteReprocessAsync(confirmation, "paperless-django-ocr")).Status);
@@ -121,7 +124,7 @@ public sealed class G5ConnectorTests
     public async Task Full_deferred_buffer_does_not_block_a_new_matching_outcome()
     {
         var (_, foreign) = OtherDelivery();
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
         transport.Deliveries = [foreign];
         Assert.Equal("none", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).Status);
         transport.Deliveries = [new("2-0", Outcome(), 1, null)];
@@ -143,7 +146,7 @@ public sealed class G5ConnectorTests
         var (_, first) = OtherDelivery();
         var (other, second) = OtherDelivery();
         second = second with { Id = "2-0" };
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
         transport.Deliveries = [first];
         Assert.Equal("none", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).Status);
         transport.Deliveries = [second];
@@ -164,7 +167,7 @@ public sealed class G5ConnectorTests
     {
         var (other, foreign) = OtherDelivery();
         var clock = new ManualClock(DateTimeOffset.UtcNow);
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1, clock);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1, clock);
         transport.Deliveries = [foreign];
         await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
         transport.Deliveries = [new("2-0", Outcome(), 1, null)];
@@ -186,7 +189,7 @@ public sealed class G5ConnectorTests
     public async Task Full_candidate_capacity_keeps_confirmation_valid_without_reading_more_deliveries()
     {
         transport.Deliveries = [new("1-0", Outcome(), 1, null)];
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
         var candidate = await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
         var (other, foreign) = OtherDelivery();
         transport.Deliveries = [foreign with { Id = "2-0" }];
@@ -204,7 +207,7 @@ public sealed class G5ConnectorTests
     public async Task Capacity_eviction_preserves_quarantine_and_commit_before_ack(string failure)
     {
         var (_, foreign) = OtherDelivery();
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1);
         transport.Deliveries = [foreign];
         await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
         transport.Deliveries = [new("2-0", Outcome(), 1, null)];
@@ -251,7 +254,7 @@ public sealed class G5ConnectorTests
         Assert.Equal("received", candidate.Disposition);
         Assert.Equal("1-0", candidate.EntryId);
         Assert.Equal(0, transport.Acknowledged);
-        var confirmation = new G5ConnectorRequest(1, "confirm", other, ConfirmationHandle: candidate.ConfirmationHandle,
+        var confirmation = new OcrConnectorRequest(1, "confirm", other, ConfirmationHandle: candidate.ConfirmationHandle,
             Receipt: new(1, candidate.EventId, candidate.BodyDigest!, "received"));
         Assert.Equal("acknowledged", (await connector.ExecuteAsync(confirmation, "paperless-django-ocr")).Status);
         Assert.Equal(new[] { "1-0" }, transport.AcknowledgedIds);
@@ -262,7 +265,7 @@ public sealed class G5ConnectorTests
     {
         var clock = new ManualClock(DateTimeOffset.UtcNow);
         artifacts.OnRead = () => clock.Now = clock.Now.AddMinutes(3);
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8, clock);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8, clock);
         var result = await connector.ExecuteAsync(new(1, "dispatch", intent, Reservation), "paperless-django-ocr");
         Assert.Equal("rejected", result.Status);
         Assert.Equal("SEND_RESERVATION", result.SafeCode);
@@ -292,7 +295,7 @@ public sealed class G5ConnectorTests
         Assert.Equal(0, transport.Acknowledged);
     }
 
-    private G5SendReservation Reservation => new(Guid.NewGuid(), 1, 1, DateTimeOffset.UtcNow.AddMinutes(1));
+    private OcrSendReservation Reservation => new(Guid.NewGuid(), 1, 1, DateTimeOffset.UtcNow.AddMinutes(1));
 
     private string Outcome()
     {
@@ -300,7 +303,7 @@ public sealed class G5ConnectorTests
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "vectors/g5.v2.json")));
         var outcome = JsonNode.Parse(vectors.RootElement.GetProperty("cases").EnumerateArray().Single(c =>
             c.GetProperty("id").GetString() == "valid-completed").GetProperty("raw").GetString()!)!;
-        var request = JsonNode.Parse(new G5RequestPreparation(contracts).Prepare(intent.Context, intent.Snapshot,
+        var request = JsonNode.Parse(new OcrRequestMapper(contracts).Prepare(intent.Context, intent.Snapshot,
             intent.Input, FakeArtifacts.Input, intent.DeadlineSeconds))!;
         foreach (var field in new[] { "request_id", "correlation_id", "purpose", "operation", "target",
             "attempt_generation", "checksum", "snapshot", "options_digest" })
@@ -309,7 +312,7 @@ public sealed class G5ConnectorTests
         return contracts.Read(outcome.ToJsonString());
     }
 
-    private G5ConnectorRequest Confirmation(G5ConnectorResponse candidate) => new(1, "confirm", intent,
+    private OcrConnectorRequest Confirmation(OcrConnectorResponse candidate) => new(1, "confirm", intent,
         ConfirmationHandle: candidate.ConfirmationHandle,
         Receipt: new(1, candidate.EventId, candidate.BodyDigest!, candidate.Disposition!));
 
@@ -317,7 +320,7 @@ public sealed class G5ConnectorTests
     public async Task Repeated_dispatch_preserves_event_bytes_and_digest()
     {
         var connector = Connector();
-        var request = new G5ConnectorRequest(1, "dispatch", intent, Reservation);
+        var request = new OcrConnectorRequest(1, "dispatch", intent, Reservation);
         var first = await connector.ExecuteAsync(request, "paperless-django-ocr");
         var second = await connector.ExecuteAsync(request with { Reservation = Reservation with { SendCount = 2 } },
             "paperless-django-ocr");
@@ -484,7 +487,7 @@ public sealed class G5ConnectorTests
     {
         var clock = new ManualClock(DateTimeOffset.UtcNow);
         transport.Deliveries = [new("1-0", Outcome(), 1, null)];
-        var connector = new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1, clock);
+        var connector = new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 1, clock);
         var candidate = await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr");
         Assert.Equal("RECEIPT_CAPACITY", (await connector.ExecuteAsync(new(1, "receive", intent), "paperless-django-ocr")).SafeCode);
         clock.Now += TimeSpan.FromSeconds(60);
@@ -503,7 +506,7 @@ public sealed class G5ConnectorTests
     [InlineData(60, 0)]
     public void Unbounded_confirmation_policy_is_rejected(int lifetime, int capacity)
     {
-        Assert.Throws<ArgumentException>(() => new G5Connector(contracts, transport, artifacts,
+        Assert.Throws<ArgumentException>(() => new OcrEventConnector(contracts, transport, artifacts,
             TimeSpan.FromSeconds(lifetime), capacity));
     }
 
@@ -516,7 +519,7 @@ public sealed class G5ConnectorTests
     [InlineData("reservation")]
     public async Task Invalid_operation_shape_is_rejected_before_artifact_access(string field)
     {
-        var request = new G5ConnectorRequest(1, "receive", intent);
+        var request = new OcrConnectorRequest(1, "receive", intent);
         request = field switch
         {
             "operation" => request with { Operation = "apply" },
@@ -552,7 +555,7 @@ public sealed class G5ConnectorTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class FakeArtifacts : IG5ConnectorArtifacts
+    private sealed class FakeArtifacts : IOcrConnectorArtifacts
     {
         public static readonly byte[] Input = "%PDF synthetic connector"u8.ToArray();
         public byte[] Content = Input;
@@ -560,15 +563,15 @@ public sealed class G5ConnectorTests
         public int Validations;
         public string? OutcomeFailure;
         public Action? OnRead;
-        public Task<byte[]> ReadInputAsync(G5Intent i, CancellationToken ct) { Reads++; OnRead?.Invoke(); return Task.FromResult(Content); }
-        public Task ValidateOutcomeAsync(G5Intent i, string outcome, CancellationToken ct)
+        public Task<byte[]> ReadInputAsync(OcrIntent i, CancellationToken ct) { Reads++; OnRead?.Invoke(); return Task.FromResult(Content); }
+        public Task ValidateOutcomeAsync(OcrIntent i, string outcome, CancellationToken ct)
         {
             Validations++;
             if (OutcomeFailure is not null) throw new ContractException(OutcomeFailure);
             return Task.CompletedTask;
         }
     }
-    private sealed class FakeTransport : IG5ConnectorTransport
+    private sealed class FakeTransport : IOcrEventTransport
     {
         public string OutcomeStream => "test.outcomes";
         public string OutcomeGroup => "test.acl";
@@ -577,7 +580,7 @@ public sealed class G5ConnectorTests
         public int Acknowledged;
         public readonly List<string> Bodies = [];
         public readonly List<string> AcknowledgedIds = [];
-        public IReadOnlyList<G5Delivery> Deliveries = [];
+        public IReadOnlyList<OcrDelivery> Deliveries = [];
         public Exception? PublicationFailure;
         public Exception? AcknowledgementFailure;
         public string? TrustFailure;
@@ -587,12 +590,12 @@ public sealed class G5ConnectorTests
             if (PublicationFailure is not null) throw PublicationFailure;
             return Task.CompletedTask;
         }
-        public Task<IReadOnlyList<G5Delivery>> ReceiveAsync(CancellationToken ct)
+        public Task<IReadOnlyList<OcrDelivery>> ReceiveAsync(CancellationToken ct)
         {
             Reads++;
             return Task.FromResult(Deliveries);
         }
-        public string? Verify(G5Delivery d) => TrustFailure;
+        public string? Verify(OcrDelivery d) => TrustFailure;
         public Task AcknowledgeAsync(string id, CancellationToken ct)
         {
             if (AcknowledgementFailure is not null) throw AcknowledgementFailure;

@@ -23,7 +23,7 @@ from documents.ocr_coordination import source_digest
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_coordination_models import OcrMutation
 from documents.ocr_delivery_models import OcrDeliveryAttempt
-from documents.ocr_g5_connector import G5ReceiptStore
+from documents.ocr_event_connector import OcrReceiptStore
 from documents.ocr_intake import _intake
 from documents.ocr_intake import allocate
 from documents.ocr_intake import bind
@@ -35,7 +35,7 @@ from documents.ocr_intake import register
 from documents.ocr_reprocess_connector import admit_reprocess
 from documents.tests.test_ocr_coordination import operation
 from documents.tests.test_ocr_delivery import CATALOG
-from documents.tests.test_ocr_g5_connector import candidate
+from documents.tests.test_ocr_event_connector import candidate
 from documents.tests.test_ocr_intake import upload
 from documents.tests.test_ocr_remote_reprocess import continuation
 from documents.tests.test_ocr_reprocess_entry import admission
@@ -110,6 +110,134 @@ def test_general_switch_disabled_preserves_legacy_without_an_attempt(
     general_settings.OCR_SERVICE_MICROSERVICE = False
     assert admit_reprocess([document.pk], user) == {}
     assert not OcrDeliveryAttempt.objects.exists()
+
+
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize("cloud", [False, True])
+def test_existing_config_api_routes_legacy_or_service_with_selected_provider(
+    admission,
+    general_settings,
+    monkeypatch,
+    remote,
+    cloud,
+):
+    from rest_framework.test import APIClient
+
+    from paperless.config import RemoteOCRConfig
+    from paperless.parsers.registry import ParserRegistry
+    from paperless.parsers.remote import RemoteDocumentParser
+
+    _, document, user = admission
+    general_settings.OCR_SERVICE_MICROSERVICE = remote
+    general_settings.OCR_SERVICE_PROFILE = "general-multiformat"
+    general_settings.OCR_SERVICE_CLOUD_POLICY_DIGEST = "a" * 64
+    general_settings.REMOTE_OCR_ENGINE = None
+    general_settings.REMOTE_OCR_API_KEY = None
+    general_settings.REMOTE_OCR_ENDPOINT = None
+    admin = User.objects.create_superuser(username="provider-config-admin")
+    client = APIClient()
+    client.force_authenticate(admin)
+    config_id = client.get("/api/config/").data[0]["id"]
+    response = client.patch(
+        f"/api/config/{config_id}/",
+        {
+            "remote_ocr_engine": "azureai",
+            "remote_ocr_mode": "always" if cloud else "workflow_only",
+            "remote_ocr_api_key": "synthetic-legacy-key",
+            "remote_ocr_endpoint": "https://synthetic.cognitiveservices.azure.com",
+        },
+        format="json",
+    )
+    assert response.status_code == 200
+    assert "synthetic-legacy-key" not in json.dumps(response.data)
+    document.source_path.write_bytes(pdf())
+    monkeypatch.setattr(
+        "documents.ocr_reprocess_connector.check_remote_available",
+        lambda factory: None,
+    )
+    result = admit_reprocess([document.pk], user)
+    if not remote:
+        assert result == {}
+        assert not OcrDeliveryAttempt.objects.exists()
+        registry = ParserRegistry()
+        registry.register_builtin(RemoteDocumentParser)
+        registry.register_builtin(RasterisedDocumentParser)
+        assert registry.get_parser_for_file(
+            document.mime_type,
+            "synthetic.pdf",
+            document.source_path,
+            allow_remote=RemoteOCRConfig().remote_ocr_by_default,
+        ) is (RemoteDocumentParser if cloud else RasterisedDocumentParser)
+        return
+    app = OcrApplication.objects.get(pk=result["ocr_application_id"])
+    saved = app.attempt.request_body
+    snapshot = json.loads(json.loads(saved)["snapshot"])
+    assert snapshot["remote_ocr_engine"] == ("azureai" if cloud else None)
+    assert snapshot["protocol"] == (
+        ocr_general.CLOUD_OPTIONS_PROTOCOL
+        if cloud
+        else ocr_general.MULTIFORMAT_OPTIONS_PROTOCOL
+    )
+    assert "synthetic-legacy-key" not in saved
+    assert "synthetic.cognitiveservices" not in saved
+    client.patch(
+        f"/api/config/{config_id}/",
+        {"remote_ocr_mode": "workflow_only" if cloud else "always"},
+        format="json",
+    )
+    app.attempt.refresh_from_db()
+    assert app.attempt.request_body == saved
+    subsequent = json.loads(
+        ocr_general.multiformat_snapshot("application/pdf", "next.pdf"),
+    )
+    assert subsequent["remote_ocr_engine"] == (None if cloud else "azureai")
+
+
+@pytest.mark.parametrize("pin", ["", "invalid", None, "A" * 64, "a" * 63, " " * 64])
+def test_cloud_selection_without_service_policy_fails_without_legacy_fallback(
+    general_settings,
+    pin,
+):
+    general_settings.OCR_SERVICE_PROFILE = "general-multiformat"
+    general_settings.OCR_SERVICE_CLOUD_POLICY_DIGEST = pin
+    general_settings.REMOTE_OCR_ENGINE = "azureai"
+    general_settings.REMOTE_OCR_MODE = "always"
+    with pytest.raises(CoordinationConflict, match="OCR_CLOUD_POLICY_CONFIGURATION"):
+        ocr_general.multiformat_snapshot("application/pdf", "synthetic.pdf")
+
+
+def test_workflow_cloud_override_uses_existing_engine_and_service_credentials(
+    general_settings,
+):
+    general_settings.OCR_SERVICE_PROFILE = "general-multiformat"
+    general_settings.OCR_SERVICE_CLOUD_POLICY_DIGEST = "a" * 64
+    general_settings.REMOTE_OCR_ENGINE = "azureai"
+    general_settings.REMOTE_OCR_MODE = "workflow_only"
+    general_settings.REMOTE_OCR_API_KEY = None
+    assert (
+        json.loads(
+            ocr_general.multiformat_snapshot(
+                "application/pdf",
+                "local.pdf",
+            ),
+        )["remote_ocr_engine"]
+        is None
+    )
+    value = json.loads(
+        ocr_general.multiformat_snapshot(
+            "application/pdf",
+            "cloud.pdf",
+            remote_ocr=True,
+        ),
+    )
+    assert value["execution_policy"]["provider_id"] == "azure-document-intelligence"
+    general_settings.REMOTE_OCR_ENGINE = "unknown"
+    with pytest.raises(CoordinationConflict, match="OCR_CLOUD_PROVIDER_CONFIGURATION"):
+        ocr_general.multiformat_snapshot(
+            "application/pdf",
+            "cloud.pdf",
+            remote_ocr=True,
+        )
 
 
 def test_general_reprocess_authorization_and_input_budget_remain_mandatory(
@@ -357,7 +485,7 @@ def general_result(continuation, request, monkeypatch, settings):
         "body_digest": hashlib.sha256(raw.encode()).hexdigest(),
         "event_id": outcome["event_id"],
     }
-    receipt = G5ReceiptStore(CATALOG).commit_candidate(app.attempt, delivery)
+    receipt = OcrReceiptStore(CATALOG).commit_candidate(app.attempt, delivery)
     result = {
         "request_id": str(app.pk),
         "generation": 1,

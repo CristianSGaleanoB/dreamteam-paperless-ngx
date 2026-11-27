@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,22 +11,22 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Mapping;
 using PaperlessAcl.Service;
 using PaperlessAcl.Service.Endpoints;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5MaterializationEndpointTests : IDisposable
+public sealed class OcrMaterializationEndpointTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("g5-materialization-http-").FullName;
-    private readonly G5Contracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
+    private readonly OcrEventContracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
     private readonly List<string> logs = [];
 
     private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    private G5ReprocessRequest Request(string media, string text, int archiveBytes = 32)
+    private OcrReprocessRequest Request(string media, string text, int archiveBytes = 32)
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v4.json")));
         var requestId = Guid.NewGuid().ToString();
@@ -33,11 +34,11 @@ public sealed class G5MaterializationEndpointTests : IDisposable
             ? Convert.FromBase64String(vector.RootElement.GetProperty("input_content_base64").GetString()!)
             : "%PDF-1.7\n%%EOF\n"u8.ToArray();
         var descriptor = Stage("processing_input", media, input);
-        var intent = new G5Intent(new(Guid.NewGuid().ToString(), requestId, Guid.NewGuid().ToString(),
+        var intent = new OcrIntent(new(Guid.NewGuid().ToString(), requestId, Guid.NewGuid().ToString(),
             "intake:" + Guid.NewGuid(), 1, "authoritative"),
             vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText(), descriptor,
             15, DateTimeOffset.UtcNow.AddSeconds(-1));
-        var completed = JsonNode.Parse(new G5RequestPreparation(contracts).Prepare(intent.Context,
+        var completed = JsonNode.Parse(new OcrRequestMapper(contracts).Prepare(intent.Context,
             intent.Snapshot, descriptor, input, 15))!;
         completed["event_type"] = "OcrCompleted";
         completed["event_id"] = Guid.NewGuid().ToString();
@@ -69,22 +70,22 @@ public sealed class G5MaterializationEndpointTests : IDisposable
         }
     }
 
-    private async Task<(int Status, JsonElement Body)> Execute(G5ReprocessRequest request,
-        int maximumResponseBytes = 131072, int maximumPdfBytes = 10485760, G5Contracts? runtimeContracts = null,
+    private async Task<(int Status, JsonElement Body)> Execute(OcrReprocessRequest request,
+        int maximumResponseBytes = 131072, int maximumPdfBytes = 10485760, OcrEventContracts? runtimeContracts = null,
         string? correlation = null, string? body = null, Stream? bodyStream = null, int operationTimeoutMilliseconds = 2000)
     {
         var selected = runtimeContracts ?? contracts;
-        var artifacts = new G5FileArtifacts(Options.Create(new G5RuntimeOptions
+        var artifacts = new OcrFileArtifacts(Options.Create(new OcrConnectorOptions
         {
             ArtifactRoot = root, MaximumInputBytes = 10485760, MaximumPdfBytes = maximumPdfBytes, MaximumTextBytes = 1048576
         }), selected);
-        var reprocess = new G5Reprocess(new G5Connector(selected, new UnusedTransport(), artifacts,
-            TimeSpan.FromSeconds(60), 8), new G5ResultMaterializer(selected, artifacts));
+        var reprocess = new OcrReprocessingService(new OcrEventConnector(selected, new UnusedTransport(), artifacts,
+            TimeSpan.FromSeconds(60), 8), new OcrReceiptMaterializer(selected, artifacts));
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(new CaptureLogs(logs));
         builder.Services.AddSingleton(reprocess);
-        builder.Services.AddOptions<G5ReprocessOptions>("intake").Configure(o =>
+        builder.Services.AddOptions<OcrReprocessOptions>("intake").Configure(o =>
         {
             o.OperationTimeoutMilliseconds = operationTimeoutMilliseconds;
             o.MaximumResponseBytes = maximumResponseBytes;
@@ -96,7 +97,7 @@ public sealed class G5MaterializationEndpointTests : IDisposable
         context.Request.Scheme = "https";
         context.Request.ContentType = "application/json";
         context.Request.Headers["X-Correlation-ID"] = correlation ?? request.Intent.Context.CorrelationId;
-        var envelope = JsonSerializer.SerializeToNode(request, G5ConnectorJson.Options)!.AsObject();
+        var envelope = JsonSerializer.SerializeToNode(request, OcrConnectorJson.Options)!.AsObject();
         foreach (var field in new[] { "reservation", "confirmation_handle" }) envelope.Remove(field);
         context.Request.Body = bodyStream ?? new MemoryStream(Encoding.UTF8.GetBytes(body ?? envelope.ToJsonString()));
         context.Response.Body = new MemoryStream();
@@ -167,7 +168,7 @@ public sealed class G5MaterializationEndpointTests : IDisposable
         var snapshot = JsonNode.Parse(request.Intent.Snapshot)!;
         var options = snapshot["effective_options"]!.DeepClone();
         options["languages"] = string.Join('+', options["languages"]!.AsArray().Select(value => value!.GetValue<string>()));
-        var supplied = JsonSerializer.Serialize(new { protocol = G5RequestPreparation.DocumentOptionsProtocol,
+        var supplied = JsonSerializer.Serialize(new { protocol = OcrRequestMapper.DocumentOptionsProtocol,
             effective_options = options, archive_intent = true });
         request = request with { Intent = request.Intent with { Snapshot = supplied } };
         var (status, response) = await Execute(request);
@@ -199,7 +200,7 @@ public sealed class G5MaterializationEndpointTests : IDisposable
         }
         var (status, body) = await Execute(request,
             maximumPdfBytes: defect == "artifact" ? 31 : 10485760,
-            runtimeContracts: defect == "engine" ? new G5Contracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('b', 64)) : null,
+            runtimeContracts: defect == "engine" ? new OcrEventContracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('b', 64)) : null,
             correlation: defect == "correlation" ? "private-header-do-not-log" : null,
             body: defect == "contract" ? "{\"operation\":\"private-operation-do-not-log\"}" : defect == "malformed" ? "{private-body-do-not-log" : null);
         Assert.Equal(400, status);
@@ -243,13 +244,13 @@ public sealed class G5MaterializationEndpointTests : IDisposable
         }
     }
 
-    private sealed class UnusedTransport : IG5ConnectorTransport
+    private sealed class UnusedTransport : IOcrEventTransport
     {
         public string OutcomeStream => throw new InvalidOperationException();
         public string OutcomeGroup => throw new InvalidOperationException();
         public Task PublishAsync(string body, DateTimeOffset expires, CancellationToken ct) => throw new InvalidOperationException();
-        public Task<IReadOnlyList<G5Delivery>> ReceiveAsync(CancellationToken ct) => throw new InvalidOperationException();
-        public string? Verify(G5Delivery delivery) => throw new InvalidOperationException();
+        public Task<IReadOnlyList<OcrDelivery>> ReceiveAsync(CancellationToken ct) => throw new InvalidOperationException();
+        public string? Verify(OcrDelivery delivery) => throw new InvalidOperationException();
         public Task AcknowledgeAsync(string id, CancellationToken ct) => throw new InvalidOperationException();
     }
 

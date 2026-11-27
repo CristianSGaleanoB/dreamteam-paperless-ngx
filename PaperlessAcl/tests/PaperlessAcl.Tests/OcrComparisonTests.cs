@@ -1,22 +1,23 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PaperlessAcl.Contracts;
 using PaperlessAcl.Ocr.Comparison;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Mapping;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5ComparisonTests
+public sealed class OcrComparisonTests
 {
-    private readonly G5Contracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
+    private readonly OcrEventContracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
     private readonly MemoryArtifacts artifacts = new();
     private readonly PdfInspector inspector = new();
-    private readonly G5ComparisonRequest request;
+    private readonly OcrComparisonRequest request;
 
-    public G5ComparisonTests()
+    public OcrComparisonTests()
     {
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v2.json")));
         JsonNode Vector(string id) => JsonNode.Parse(vectors.RootElement.GetProperty("cases").EnumerateArray()
@@ -24,10 +25,10 @@ public sealed class G5ComparisonTests
         var template = Vector("valid-request");
         template["purpose"] = "compare";
         var input = artifacts.Add("processing_input", "%PDF-input");
-        var intent = new G5Intent(new(template["event_id"]!.GetValue<string>(), template["request_id"]!.GetValue<string>(),
+        var intent = new OcrIntent(new(template["event_id"]!.GetValue<string>(), template["request_id"]!.GetValue<string>(),
             template["correlation_id"]!.GetValue<string>(), template["target"]!["document_id"]!.GetValue<string>(), 1, "compare"),
             template["snapshot"]!.ToJsonString(), input, 120, DateTimeOffset.UtcNow.AddMinutes(2));
-        var prepared = JsonNode.Parse(new G5RequestPreparation(contracts).Prepare(intent.Context, intent.Snapshot, input,
+        var prepared = JsonNode.Parse(new OcrRequestMapper(contracts).Prepare(intent.Context, intent.Snapshot, input,
             artifacts.Get(input), 120))!;
         var outcome = Vector("valid-completed");
         foreach (var field in new[] { "request_id", "correlation_id", "purpose", "operation", "target", "attempt_generation", "checksum", "snapshot", "options_digest" })
@@ -42,7 +43,7 @@ public sealed class G5ComparisonTests
                 artifacts.Add("text", "Invoice 12345"), artifacts.Add("working_archive", "%PDF-reference")));
     }
 
-    private G5Comparison Subject() => new(contracts, artifacts, inspector);
+    private OcrComparison Subject() => new(contracts, artifacts, inspector);
     private static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     [Fact]
@@ -81,7 +82,7 @@ public sealed class G5ComparisonTests
         Assert.Equal(remote, Encoding.UTF8.GetString(artifacts.Get(JsonDocument.Parse(updated.Outcome).RootElement.GetProperty("payload").GetProperty("text").GetProperty("artifact"))));
     }
 
-    private G5ComparisonRequest WithText(string remote, string reference)
+    private OcrComparisonRequest WithText(string remote, string reference)
     {
         var outcome = JsonNode.Parse(request.Outcome)!;
         outcome["payload"]!["text"]!["artifact"] = JsonNode.Parse(artifacts.Add("text", remote).GetRawText());
@@ -121,8 +122,8 @@ public sealed class G5ComparisonTests
     [Fact]
     public void Comparison_normalization_uses_the_pinned_python_whitespace_table_without_case_folding()
     {
-        Assert.Equal("Invoice 12345\nNext", G5Comparison.Normalize("\u001cInvoice\u00a0\u200912345\n\tNext\u3000"));
-        Assert.NotEqual(G5Comparison.Normalize("Invoice"), G5Comparison.Normalize("invoice"));
+        Assert.Equal("Invoice 12345\nNext", OcrComparison.Normalize("\u001cInvoice\u00a0\u200912345\n\tNext\u3000"));
+        Assert.NotEqual(OcrComparison.Normalize("Invoice"), OcrComparison.Normalize("invoice"));
     }
 
     [Fact]
@@ -206,7 +207,7 @@ public sealed class G5ComparisonTests
                 byte_length = bytes.Length, digest = Digest(content) });
         }
         public byte[] Get(JsonElement descriptor) => blobs[descriptor.GetProperty("artifact_id").GetString()!];
-        public Task<byte[]> ReadAsync(G5Intent intent, JsonElement descriptor, string role, CancellationToken ct)
+        public Task<byte[]> ReadAsync(OcrIntent intent, JsonElement descriptor, string role, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             if (Fail) throw new ContractException("ARTIFACT_MISSING");

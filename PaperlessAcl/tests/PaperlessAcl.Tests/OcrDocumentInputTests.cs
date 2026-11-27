@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,11 +7,11 @@ using PaperlessAcl.Ocr.Mapping;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5DocumentInputTests
+public sealed class OcrDocumentInputTests
 {
     private static readonly string Catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
 
-    private static (G5Contracts Contracts, JsonObject Request, byte[] Input) Fixture()
+    private static (OcrEventContracts Contracts, JsonObject Request, byte[] Input) Fixture()
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors/g5.v4.json")));
         return (new(Catalog, vector.RootElement.GetProperty("engine_digest").GetString()!),
@@ -24,10 +25,10 @@ public sealed class G5DocumentInputTests
         var (contracts, request, input) = Fixture();
         using var parsed = JsonDocument.Parse(request.ToJsonString());
         var root = parsed.RootElement;
-        var context = new G5RequestContext(root.GetProperty("event_id").GetString()!, root.GetProperty("request_id").GetString()!,
+        var context = new OcrRequestContext(root.GetProperty("event_id").GetString()!, root.GetProperty("request_id").GetString()!,
             root.GetProperty("correlation_id").GetString()!, root.GetProperty("target").GetProperty("document_id").GetString()!,
             root.GetProperty("attempt_generation").GetInt64(), root.GetProperty("purpose").GetString()!);
-        var actual = new G5RequestPreparation(contracts).Prepare(context, root.GetProperty("snapshot").GetRawText(),
+        var actual = new OcrRequestMapper(contracts).Prepare(context, root.GetProperty("snapshot").GetRawText(),
             root.GetProperty("payload").GetProperty("input"), input, root.GetProperty("payload").GetProperty("deadline_seconds").GetInt32());
         Assert.Equal(contracts.Read(request.ToJsonString()), actual);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(input)), request["checksum"]!["digest"]!.GetValue<string>());
@@ -49,12 +50,12 @@ public sealed class G5DocumentInputTests
         };
         using var parsed = JsonDocument.Parse(request.ToJsonString());
         var root = parsed.RootElement;
-        var context = new G5RequestContext(root.GetProperty("event_id").GetString()!, root.GetProperty("request_id").GetString()!,
+        var context = new OcrRequestContext(root.GetProperty("event_id").GetString()!, root.GetProperty("request_id").GetString()!,
             root.GetProperty("correlation_id").GetString()!, intake ? "intake:" + Guid.NewGuid() : "98237", 1, "authoritative");
-        var actual = new G5RequestPreparation(contracts).Prepare(context, supplied.ToJsonString(),
+        var actual = new OcrRequestMapper(contracts).Prepare(context, supplied.ToJsonString(),
             root.GetProperty("payload").GetProperty("input"), input, 120);
         using var prepared = JsonDocument.Parse(actual);
-        Assert.Equal(G5Contracts.DocumentSchemaId, prepared.RootElement.GetProperty("schema_id").GetString());
+        Assert.Equal(OcrEventContracts.DocumentSchemaId, prepared.RootElement.GetProperty("schema_id").GetString());
         Assert.Equal(5, prepared.RootElement.GetProperty("event_version").GetInt32());
         Assert.Equal(intake ? "ingest" : "reprocess", prepared.RootElement.GetProperty("operation").GetString());
         Assert.Equal("image/jpeg", prepared.RootElement.GetProperty("payload").GetProperty("input").GetProperty("media_type").GetString());
@@ -64,7 +65,7 @@ public sealed class G5DocumentInputTests
     public void UnknownOptionsProtocolIsAControlledContractRejection()
     {
         var (contracts, _, _) = Fixture();
-        Assert.Throws<ContractException>(() => new G5RequestPreparation(contracts).ResolveSnapshot(
+        Assert.Throws<ContractException>(() => new OcrRequestMapper(contracts).ResolveSnapshot(
             "{\"protocol\":\"paperless-ocr-options/unknown\",\"effective_options\":{},\"archive_intent\":true}"));
     }
 

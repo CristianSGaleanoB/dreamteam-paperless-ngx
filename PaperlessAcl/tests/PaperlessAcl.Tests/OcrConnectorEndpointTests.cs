@@ -6,7 +6,7 @@ using PaperlessAcl.Service;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5EndpointTests
+public sealed class OcrConnectorEndpointTests
 {
     [Theory]
     [InlineData(false)]
@@ -15,14 +15,14 @@ public sealed class G5EndpointTests
     {
         var builder = WebApplication.CreateBuilder();
         await using var app = builder.Build();
-        app.MapG5Connector(enabled);
+        app.MapOcrConnector(enabled);
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
         if (!enabled) Assert.Empty(routes);
         else
         {
             var route = Assert.Single(routes);
             Assert.Equal("/api/ocr/g5", Assert.IsType<RouteEndpoint>(route).RoutePattern.RawText);
-            Assert.Equal(G5ConnectorAuthentication.Policy, Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+            Assert.Equal(OcrConnectorAuthentication.Policy, Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
         }
     }
 }

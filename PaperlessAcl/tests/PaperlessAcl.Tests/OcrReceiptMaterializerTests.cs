@@ -1,24 +1,25 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Mapping;
 using PaperlessAcl.Service;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5ResultMaterializerTests
+public sealed class OcrReceiptMaterializerTests
 {
-    private readonly G5Contracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
+    private readonly OcrEventContracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
     private readonly Artifacts artifacts = new();
-    private readonly G5Intent intent;
-    private readonly G5CommittedReceipt receipt;
+    private readonly OcrIntent intent;
+    private readonly OcrCommittedReceipt receipt;
     private readonly string outcome;
 
-    public G5ResultMaterializerTests()
+    public OcrReceiptMaterializerTests()
     {
         var template = Vector("valid-request");
         template["purpose"] = "authoritative";
@@ -26,7 +27,7 @@ public sealed class G5ResultMaterializerTests
         intent = new(new(template["event_id"]!.GetValue<string>(), template["request_id"]!.GetValue<string>(),
             template["correlation_id"]!.GetValue<string>(), template["target"]!["document_id"]!.GetValue<string>(),
             1, "authoritative"), template["snapshot"]!.ToJsonString(), input, 120, DateTimeOffset.UtcNow.AddMinutes(2));
-        var request = JsonNode.Parse(new G5RequestPreparation(contracts).Prepare(intent.Context, intent.Snapshot,
+        var request = JsonNode.Parse(new OcrRequestMapper(contracts).Prepare(intent.Context, intent.Snapshot,
             input, artifacts.Get(input), 120))!;
         var completed = Vector("valid-completed");
         foreach (var field in new[] { "request_id", "correlation_id", "purpose", "operation", "target", "attempt_generation", "checksum", "snapshot", "options_digest" })
@@ -47,14 +48,14 @@ public sealed class G5ResultMaterializerTests
     }
 
     private static string Digest(string raw) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-    private G5ResultMaterializer Subject() => new(contracts, artifacts);
+    private OcrReceiptMaterializer Subject() => new(contracts, artifacts);
 
     [Fact]
     public async Task CloudReceiptMaterializesExtractionThroughTheExistingCheckedArtifactPath()
     {
         var vector = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v6.json")))!;
         var pin = vector["policy_manifest_digest"]!.GetValue<string>();
-        var cloudContracts = new G5Contracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64), null,
+        var cloudContracts = new OcrEventContracts(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64), null,
             [new(new("azure-document-intelligence", 1, pin), pin)]);
         var bytes = Convert.FromBase64String(vector["input_content_base64"]!.GetValue<string>());
         var descriptor = JsonNode.Parse(artifacts.Add("processing_input", bytes).GetRawText())!;
@@ -62,7 +63,7 @@ public sealed class G5ResultMaterializerTests
         var snapshot = vector["request"]!["snapshot"]!.DeepClone();
         snapshot["engine_manifest"]!["digest"] = pin;
         var cloudIntent = intent with { Snapshot = snapshot.ToJsonString(), Input = JsonSerializer.SerializeToElement(descriptor) };
-        var request = new G5RequestPreparation(cloudContracts).Prepare(cloudIntent.Context, cloudIntent.Snapshot, cloudIntent.Input, bytes, 120);
+        var request = new OcrRequestMapper(cloudContracts).Prepare(cloudIntent.Context, cloudIntent.Snapshot, cloudIntent.Input, bytes, 120);
         var completed = JsonNode.Parse(request)!;
         completed["event_type"] = "OcrCompleted";
         completed["event_id"] = receipt.EventId;
@@ -71,7 +72,7 @@ public sealed class G5ResultMaterializerTests
         completed["payload"] = vector["completed"]!["payload"]!.DeepClone();
         completed["payload"]!["archive"]!["artifact"] = JsonNode.Parse(artifacts.Add("working_archive", "%PDF-synthetic-output"u8.ToArray()).GetRawText());
         var raw = cloudContracts.Read(completed.ToJsonString());
-        var result = await new G5ResultMaterializer(cloudContracts, artifacts).MaterializeAsync(cloudIntent,
+        var result = await new OcrReceiptMaterializer(cloudContracts, artifacts).MaterializeAsync(cloudIntent,
             receipt with { BodyDigest = Digest(raw) }, raw);
         Assert.NotNull(result.Extraction);
         Assert.Equal("image/jpeg", result.Extraction.SourceMediaType);
@@ -88,7 +89,7 @@ public sealed class G5ResultMaterializerTests
         descriptor["media_type"] = "image/jpeg";
         var input = JsonSerializer.SerializeToElement(descriptor);
         var documentIntent = intent with { Snapshot = vector.RootElement.GetProperty("request").GetProperty("snapshot").GetRawText(), Input = input };
-        var request = new G5RequestPreparation(contracts).Prepare(documentIntent.Context, documentIntent.Snapshot, input, bytes, 120);
+        var request = new OcrRequestMapper(contracts).Prepare(documentIntent.Context, documentIntent.Snapshot, input, bytes, 120);
         var completed = JsonNode.Parse(request)!;
         completed["event_type"] = "OcrCompleted";
         completed["event_id"] = receipt.EventId;
@@ -117,7 +118,7 @@ public sealed class G5ResultMaterializerTests
         snapshot["required_outputs"]!["archive_intent"] = false;
         var input = artifacts.Add("processing_input", "%PDF-1.7\n%%EOF\n"u8.ToArray());
         var generalIntent = intent with { Snapshot = snapshot.ToJsonString(), Input = input };
-        var generalRequest = new G5RequestPreparation(contracts).Prepare(generalIntent.Context, generalIntent.Snapshot,
+        var generalRequest = new OcrRequestMapper(contracts).Prepare(generalIntent.Context, generalIntent.Snapshot,
             input, artifacts.Get(input), 120);
         var completed = JsonNode.Parse(generalRequest)!;
         completed["event_type"] = "OcrCompleted";
@@ -305,9 +306,9 @@ public sealed class G5ResultMaterializerTests
             Directory.CreateDirectory(Path.GetDirectoryName(hold)!);
             var holdBody = JsonSerializer.Serialize(new { role = "acl_obligation", released = releaseHold });
             await File.WriteAllTextAsync(hold, holdBody);
-            var reader = new G5FileArtifacts(Options.Create(new G5RuntimeOptions
+            var reader = new OcrFileArtifacts(Options.Create(new OcrConnectorOptions
                 { ArtifactRoot = root, MaximumTextBytes = 1024, MaximumPdfBytes = 1024 }), contracts);
-            var materializer = new G5ResultMaterializer(contracts, reader);
+            var materializer = new OcrReceiptMaterializer(contracts, reader);
             if (releaseHold)
                 Assert.Equal("HOLD_REQUIRED", (await Assert.ThrowsAsync<ContractException>(() =>
                     materializer.MaterializeAsync(intent, receipt, outcome))).Code);
@@ -325,7 +326,7 @@ public sealed class G5ResultMaterializerTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    private sealed class Artifacts : IG5MaterializationArtifacts
+    private sealed class Artifacts : IOcrMaterializationArtifacts
     {
         private readonly Dictionary<string, byte[]> bytes = [];
         public List<string> Reads { get; } = [];
@@ -343,7 +344,7 @@ public sealed class G5ResultMaterializerTests
 
         public byte[] Get(JsonElement descriptor) => bytes[descriptor.GetProperty("artifact_id").GetString()!];
 
-        public Task<byte[]> ReadAsync(G5Intent value, JsonElement descriptor, string role, CancellationToken ct)
+        public Task<byte[]> ReadAsync(OcrIntent value, JsonElement descriptor, string role, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             Reads.Add(role);

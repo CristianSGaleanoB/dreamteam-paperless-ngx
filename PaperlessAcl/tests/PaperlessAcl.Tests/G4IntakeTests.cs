@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -52,22 +53,22 @@ public sealed class G4IntakeTests
         Assert.Throws<ContractException>(() => contracts.ReadSnapshot(raw));
     }
 
-    private static (G5Contracts Contracts, string Body) Prepare()
+    private static (OcrEventContracts Contracts, string Body) Prepare()
     {
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors", "g5.v2.json")));
         var request = vectors.RootElement.GetProperty("cases").EnumerateArray()
             .Where(v => v.GetProperty("operation").GetString() == "read" && v.GetProperty("valid").GetBoolean())
             .Select(v => JsonNode.Parse(v.GetProperty("raw").GetString()!)!)
             .First(v => v["event_type"]!.GetValue<string>() == "DocumentReceived");
-        var contracts = new G5Contracts(Catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!);
+        var contracts = new OcrEventContracts(Catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!);
         var snapshot = request["snapshot"]!.DeepClone();
         snapshot["profile"]!["id"] = "raster-pdf-force-eng-ingest";
         snapshot["profile"]!["semantic_digest"] = JsonCanonicalization.Digest(File.ReadAllText(
             Path.Combine(Catalog, "profiles", "raster-pdf-force-eng-ingest.v1.json")));
-        var context = new G5RequestContext(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(),
+        var context = new OcrRequestContext(Guid.NewGuid().ToString(), Guid.NewGuid().ToString(),
             Guid.NewGuid().ToString(), "intake:" + Guid.NewGuid(), 1, "authoritative");
         var bytes = Encoding.UTF8.GetBytes("%PDF-synthetic-contract-fixture");
-        var body = new G5RequestPreparation(contracts).Prepare(context, snapshot.ToJsonString(),
+        var body = new OcrRequestMapper(contracts).Prepare(context, snapshot.ToJsonString(),
             JsonSerializer.SerializeToElement(request["payload"]!["input"]), bytes, 120);
         return (contracts, body);
     }

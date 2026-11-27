@@ -66,10 +66,12 @@ def test_office_admission_and_remote_shell_do_not_require_the_legacy_tika_parser
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("cloud", [False, True])
 def test_text_intake_dispatches_new_profile_without_calling_legacy_extraction(
     upload,
     settings,
     monkeypatch,
+    cloud,
 ):
     from contextlib import ExitStack
 
@@ -82,6 +84,9 @@ def test_text_intake_dispatches_new_profile_without_calling_legacy_extraction(
     settings.OCR_SERVICE_MICROSERVICE_CONFIGURED = True
     settings.OCR_SERVICE_MICROSERVICE = True
     settings.OCR_SERVICE_PROFILE = "general-multiformat"
+    settings.OCR_SERVICE_CLOUD_POLICY_DIGEST = "a" * 64
+    settings.REMOTE_OCR_ENGINE = "azureai"
+    settings.REMOTE_OCR_MODE = "workflow_only"
     monkeypatch.setenv("PAPERLESS_OCR_BRIDGE_CATALOG", str(CATALOG))
     monkeypatch.setattr("documents.ocr_intake.check_remote_available", lambda _: None)
     input_doc.original_file.write_bytes(b"Synthetic independent text")
@@ -96,7 +101,10 @@ def test_text_intake_dispatches_new_profile_without_calling_legacy_extraction(
         task_id="multiformat-text-task",
         working_copy=input_doc.original_file,
         filename="synthetic.md",
-        metadata=DocumentMetadataOverrides(owner_id=metadata.owner_id),
+        metadata=DocumentMetadataOverrides(
+            owner_id=metadata.owner_id,
+            remote_ocr=cloud,
+        ),
     )
 
     class Dispatched(Exception):
@@ -105,7 +113,9 @@ def test_text_intake_dispatches_new_profile_without_calling_legacy_extraction(
     def dispatched(intake):
         intent = json.loads(intake.attempt.request_body)
         snapshot = json.loads(intent["snapshot"])
-        assert snapshot["protocol"] == "paperless-ocr-options/3"
+        assert snapshot["protocol"] == (
+            "paperless-ocr-options/4" if cloud else "paperless-ocr-options/3"
+        )
         assert snapshot["document_options"]["archive_policy"] == "text-only"
         assert intent["input"]["media_type"] == "text/plain"
         assert intake.attempt.route_revision == "general-multiformat-intake-v1"
@@ -127,11 +137,17 @@ def test_text_intake_dispatches_new_profile_without_calling_legacy_extraction(
 
 
 @pytest.mark.parametrize("cloud_pin", ["", "a" * 64])
-def test_multiformat_snapshot_preserves_resolved_processing_context(settings, cloud_pin):
+@pytest.mark.django_db
+def test_multiformat_snapshot_preserves_resolved_processing_context(
+    settings,
+    cloud_pin,
+):
     settings.OCR_SERVICE_PROFILE = "general-multiformat"
     settings.TIME_ZONE = "America/La_Paz"
     settings.EMAIL_PARSE_DEFAULT_LAYOUT = 2
     settings.OCR_SERVICE_CLOUD_POLICY_DIGEST = cloud_pin
+    settings.REMOTE_OCR_ENGINE = "azureai" if cloud_pin else None
+    settings.REMOTE_OCR_MODE = "always"
     config = SimpleNamespace(
         mode="auto",
         language="eng",
@@ -219,8 +235,8 @@ def digital_pdf_result(admission, settings, request):
 
     from documents.ocr_coordination import CoordinationStore
     from documents.ocr_coordination import source_digest
-    from documents.ocr_g5_connector import G5ReceiptStore
-    from documents.tests.test_ocr_g5_connector import candidate
+    from documents.ocr_event_connector import OcrReceiptStore
+    from documents.tests.test_ocr_event_connector import candidate
     from paperless.config import OcrConfig
 
     _, document, user = admission
@@ -282,7 +298,7 @@ def digital_pdf_result(admission, settings, request):
     outcome["payload"]["text"] = {"representation": "inline", "value": text}
     outcome["payload"]["archive"] = {"present": False}
     raw = json.dumps(outcome)
-    receipt = G5ReceiptStore(CATALOG).commit_candidate(
+    receipt = OcrReceiptStore(CATALOG).commit_candidate(
         app.attempt,
         candidate()
         | {

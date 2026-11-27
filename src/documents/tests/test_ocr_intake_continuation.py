@@ -17,7 +17,7 @@ from documents.ocr_intake import G4ReceiptStore
 from documents.ocr_intake import allocate
 from documents.ocr_intake import register
 from documents.tests.test_ocr_delivery import CATALOG
-from documents.tests.test_ocr_g5_connector import candidate
+from documents.tests.test_ocr_event_connector import candidate
 from documents.tests.test_ocr_intake import upload
 
 __all__ = ["upload"]

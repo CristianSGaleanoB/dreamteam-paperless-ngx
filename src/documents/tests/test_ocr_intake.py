@@ -37,7 +37,7 @@ from documents.ocr_intake import register
 from documents.ocr_intake_recovery import reconcile_intake
 from documents.ocr_writer_hooks import consumer_writer
 from documents.tests.test_ocr_delivery import CATALOG
-from documents.tests.test_ocr_g5_connector import candidate
+from documents.tests.test_ocr_event_connector import candidate
 from documents.tests.utils import paperless_environment
 
 pytestmark = pytest.mark.django_db(transaction=True)

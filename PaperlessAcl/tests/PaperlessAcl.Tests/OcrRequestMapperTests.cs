@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,26 +7,26 @@ using PaperlessAcl.Ocr.Mapping;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5RequestPreparationTests
+public sealed class OcrRequestMapperTests
 {
     private static readonly string Catalog = Path.Combine(AppContext.BaseDirectory, "canonical-contracts");
     private static readonly byte[] Input = Encoding.UTF8.GetBytes("%PDF-synthetic-contract-fixture");
-    private readonly G5Contracts contracts;
+    private readonly OcrEventContracts contracts;
     private readonly JsonObject request;
-    private readonly G5RequestPreparation preparation;
+    private readonly OcrRequestMapper preparation;
 
-    public G5RequestPreparationTests()
+    public OcrRequestMapperTests()
     {
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors", "g5.v2.json")));
-        contracts = new G5Contracts(Catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!);
+        contracts = new OcrEventContracts(Catalog, vectors.RootElement.GetProperty("engine_digest").GetString()!);
         request = vectors.RootElement.GetProperty("cases").EnumerateArray()
             .Where(value => value.GetProperty("operation").GetString() == "read" && value.GetProperty("valid").GetBoolean())
             .Select(value => JsonNode.Parse(value.GetProperty("raw").GetString()!)!.AsObject())
             .First(value => value["event_type"]!.GetValue<string>() == "DocumentReceived");
-        preparation = new G5RequestPreparation(contracts);
+        preparation = new OcrRequestMapper(contracts);
     }
 
-    private G5RequestContext Context => new(
+    private OcrRequestContext Context => new(
         request["event_id"]!.GetValue<string>(), request["request_id"]!.GetValue<string>(),
         request["correlation_id"]!.GetValue<string>(), request["target"]!["document_id"]!.GetValue<string>(),
         request["attempt_generation"]!.GetValue<long>(), request["purpose"]!.GetValue<string>());
@@ -41,24 +42,35 @@ public sealed class G5RequestPreparationTests
     {
         var vector = JsonNode.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors/g5.v6.json")))!;
         var pin = vector["policy_manifest_digest"]!.GetValue<string>();
-        var registered = new G5Contracts(Catalog, vector["engine_digest"]!.GetValue<string>(),
+        var registered = new OcrEventContracts(Catalog, vector["engine_digest"]!.GetValue<string>(),
             vector["multiformat_engine_digest"]!.GetValue<string>(), [new(new("azure-document-intelligence", 1, pin), pin)]);
         var snapshot = vector["request"]!["snapshot"]!;
         var options = snapshot["effective_options"]!.DeepClone();
         options["languages"] = "eng";
-        var wrapper = new JsonObject { ["protocol"] = G5RequestPreparation.CloudOptionsProtocol,
+        var wrapper = new JsonObject { ["protocol"] = OcrRequestMapper.CloudOptionsProtocol,
             ["effective_options"] = options, ["archive_intent"] = true,
             ["document_options"] = snapshot["document_options"]!.DeepClone(),
             ["execution_policy"] = snapshot["execution_policy"]!.DeepClone() };
+        wrapper["remote_ocr_engine"] = "azureai";
         Assert.Throws<ContractException>(() => preparation.ResolveSnapshot(wrapper.ToJsonString()));
-        var cloud = new G5RequestPreparation(registered).ResolveSnapshot(wrapper.ToJsonString());
+        var cloud = new OcrRequestMapper(registered).ResolveSnapshot(wrapper.ToJsonString());
         using var parsed = JsonDocument.Parse(cloud.CanonicalJson);
-        Assert.Equal(G5Contracts.CloudSchemaId, G5Contracts.SchemaForSnapshot(parsed.RootElement));
+        Assert.Equal(OcrEventContracts.CloudSchemaId, OcrEventContracts.SchemaForSnapshot(parsed.RootElement));
         Assert.Equal(pin, parsed.RootElement.GetProperty("engine_manifest").GetProperty("digest").GetString());
-        wrapper["protocol"] = G5RequestPreparation.MultiformatOptionsProtocol;
+        Assert.Equal("azure-document-intelligence", parsed.RootElement.GetProperty("execution_policy").GetProperty("provider_id").GetString());
+        Assert.False(parsed.RootElement.TryGetProperty("remote_ocr_engine", out _));
+        wrapper["remote_ocr_engine"] = "unknown";
+        Assert.Throws<ContractException>(() => new OcrRequestMapper(registered).ResolveSnapshot(wrapper.ToJsonString()));
+        wrapper["remote_ocr_engine"] = "azureai";
+        wrapper["remote_ocr_api_key"] = "synthetic-secret";
+        Assert.Throws<ContractException>(() => new OcrRequestMapper(registered).ResolveSnapshot(wrapper.ToJsonString()));
+        wrapper.Remove("remote_ocr_api_key");
+        wrapper["protocol"] = OcrRequestMapper.MultiformatOptionsProtocol;
         wrapper.Remove("execution_policy");
-        using var local = JsonDocument.Parse(new G5RequestPreparation(registered).ResolveSnapshot(wrapper.ToJsonString()).CanonicalJson);
-        Assert.Equal(G5Contracts.MultiformatSchemaId, G5Contracts.SchemaForSnapshot(local.RootElement));
+        Assert.Throws<ContractException>(() => new OcrRequestMapper(registered).ResolveSnapshot(wrapper.ToJsonString()));
+        wrapper["remote_ocr_engine"] = null;
+        using var local = JsonDocument.Parse(new OcrRequestMapper(registered).ResolveSnapshot(wrapper.ToJsonString()).CanonicalJson);
+        Assert.Equal(OcrEventContracts.MultiformatSchemaId, OcrEventContracts.SchemaForSnapshot(local.RootElement));
     }
 
     [Theory]
@@ -72,7 +84,7 @@ public sealed class G5RequestPreparationTests
         supplied["languages"] = "eng+spa";
         var transport = new JsonObject
         {
-            ["protocol"] = G5RequestPreparation.GeneralOptionsProtocol,
+            ["protocol"] = OcrRequestMapper.GeneralOptionsProtocol,
             ["effective_options"] = supplied, ["archive_intent"] = false
         };
         var context = Context with { Purpose = "authoritative", DocumentId = intake ? "intake:" + Guid.NewGuid() : "98237" };
@@ -81,7 +93,7 @@ public sealed class G5RequestPreparationTests
         var raw = preparation.Prepare(context, transport.ToJsonString(), artifact, bytes, 120);
         using var parsed = JsonDocument.Parse(raw);
         var value = parsed.RootElement;
-        Assert.Equal(G5Contracts.GeneralSchemaId, value.GetProperty("schema_id").GetString());
+        Assert.Equal(OcrEventContracts.GeneralSchemaId, value.GetProperty("schema_id").GetString());
         Assert.Equal(4, value.GetProperty("event_version").GetInt32());
         Assert.Equal(intake ? "ingest" : "reprocess", value.GetProperty("operation").GetString());
         Assert.Equal(context.CorrelationId, value.GetProperty("correlation_id").GetString());
@@ -100,7 +112,7 @@ public sealed class G5RequestPreparationTests
         var supplied = request["snapshot"]!["effective_options"]!.DeepClone();
         supplied["languages"] = "eng+spa";
         supplied["user_args"] = new JsonObject { ["unsafe"] = true };
-        var transport = new JsonObject { ["protocol"] = G5RequestPreparation.GeneralOptionsProtocol,
+        var transport = new JsonObject { ["protocol"] = OcrRequestMapper.GeneralOptionsProtocol,
             ["effective_options"] = supplied, ["archive_intent"] = true };
         Assert.Throws<ContractException>(() => preparation.ResolveSnapshot(transport.ToJsonString()));
         supplied["user_args"] = null;
@@ -113,7 +125,7 @@ public sealed class G5RequestPreparationTests
     {
         using var vector = JsonDocument.Parse(File.ReadAllText(Path.Combine(Catalog, "vectors", "g5.v3.json")));
         var expected = vector.RootElement.GetProperty("request");
-        var context = new G5RequestContext(expected.GetProperty("event_id").GetString()!,
+        var context = new OcrRequestContext(expected.GetProperty("event_id").GetString()!,
             expected.GetProperty("request_id").GetString()!, expected.GetProperty("correlation_id").GetString()!,
             expected.GetProperty("target").GetProperty("document_id").GetString()!,
             expected.GetProperty("attempt_generation").GetInt64(), expected.GetProperty("purpose").GetString()!);
@@ -131,7 +143,7 @@ public sealed class G5RequestPreparationTests
         request["payload"]!["input"]!["byte_length"] = bytes.Length;
         request["payload"]!["input"]!["digest"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         using var value = JsonDocument.Parse(Prepare(Context with { DocumentId = "98237" }, bytes: bytes));
-        Assert.Equal(G5Contracts.GeneralSchemaId, value.RootElement.GetProperty("schema_id").GetString());
+        Assert.Equal(OcrEventContracts.GeneralSchemaId, value.RootElement.GetProperty("schema_id").GetString());
         Assert.Equal("98237", value.RootElement.GetProperty("target").GetProperty("document_id").GetString());
         Assert.Equal(new[] { "eng", "spa" }, value.RootElement.GetProperty("snapshot").GetProperty("effective_options")
             .GetProperty("languages").EnumerateArray().Select(language => language.GetString()).ToArray());
@@ -161,7 +173,7 @@ public sealed class G5RequestPreparationTests
         Assert.Equal("ARTIFACT_INTEGRITY", Assert.Throws<ContractException>(() => Prepare(bytes: bytes)).Code);
     }
 
-    private string Prepare(G5RequestContext? context = null, string? snapshot = null,
+    private string Prepare(OcrRequestContext? context = null, string? snapshot = null,
         byte[]? bytes = null, int? deadline = null)
     {
         using var artifact = JsonDocument.Parse(request["payload"]!["input"]!.ToJsonString());

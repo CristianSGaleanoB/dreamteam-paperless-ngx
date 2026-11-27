@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,21 +8,21 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Mapping;
 using PaperlessAcl.Service;
 using PaperlessAcl.Service.Endpoints;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class G5ReprocessTests
+public sealed class OcrReprocessTests
 {
-    private readonly G5Contracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
+    private readonly OcrEventContracts contracts = new(Path.Combine(AppContext.BaseDirectory, "canonical-contracts"), new string('a', 64));
     private readonly Artifacts artifacts = new();
     private readonly Transport transport = new();
-    private readonly G5Intent intent;
+    private readonly OcrIntent intent;
 
-    public G5ReprocessTests()
+    public OcrReprocessTests()
     {
         var vector = Vector("valid-request");
         intent = new(new(vector["event_id"]!.GetValue<string>(), vector["request_id"]!.GetValue<string>(),
@@ -29,8 +30,8 @@ public sealed class G5ReprocessTests
             vector["snapshot"]!.ToJsonString(), Descriptor("processing_input", Artifacts.Input), 120, DateTimeOffset.UtcNow.AddMinutes(2));
     }
 
-    private G5Reprocess Subject() => new(new G5Connector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8),
-        new G5ResultMaterializer(contracts, artifacts));
+    private OcrReprocessingService Subject() => new(new OcrEventConnector(contracts, transport, artifacts, TimeSpan.FromSeconds(60), 8),
+        new OcrReceiptMaterializer(contracts, artifacts));
 
     [Fact]
     public async Task Intake_route_reuses_signed_transport_seam_and_cannot_enter_reprocess_route()
@@ -40,20 +41,20 @@ public sealed class G5ReprocessTests
         snapshot["profile"]!["semantic_digest"] = contracts.IntakeProfileDigest;
         var intake = intent with { Context = intent.Context with { DocumentId = "intake:" + Guid.NewGuid() }, Snapshot = snapshot.ToJsonString() };
         var subject = Subject();
-        Assert.Equal("rejected", Assert.IsType<G5ConnectorResponse>(await subject.ExecuteAsync(new(2, "dispatch", intake, Reservation), "paperless-django-ocr")).Status);
+        Assert.Equal("rejected", Assert.IsType<OcrConnectorResponse>(await subject.ExecuteAsync(new(2, "dispatch", intake, Reservation), "paperless-django-ocr")).Status);
         Assert.Empty(transport.Published);
-        var response = Assert.IsType<G5ConnectorResponse>(await subject.ExecuteIntakeAsync(new(3, "dispatch", intake, Reservation), "paperless-django-ocr"));
+        var response = Assert.IsType<OcrConnectorResponse>(await subject.ExecuteIntakeAsync(new(3, "dispatch", intake, Reservation), "paperless-django-ocr"));
         Assert.Equal("confirmed", response.Status);
         using var body = JsonDocument.Parse(response.RequestBody!);
         Assert.Equal("ingest", body.RootElement.GetProperty("operation").GetString());
         Assert.Single(transport.Published);
         Assert.Equal(0, transport.Acknowledged);
-        Assert.Equal("rejected", Assert.IsType<G5ConnectorResponse>(await subject.ExecuteIntakeAsync(new(3, "dispatch", intent, Reservation), "paperless-django-ocr")).Status);
+        Assert.Equal("rejected", Assert.IsType<OcrConnectorResponse>(await subject.ExecuteIntakeAsync(new(3, "dispatch", intent, Reservation), "paperless-django-ocr")).Status);
     }
     private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static JsonElement Descriptor(string role, byte[] bytes) => JsonSerializer.SerializeToElement(new
         { artifact_id = Guid.NewGuid().ToString(), role, media_type = role == "text" ? "text/plain" : "application/pdf", byte_length = bytes.Length, digest = Digest(bytes) });
-    private G5SendReservation Reservation => new(Guid.NewGuid(), 1, 1, DateTimeOffset.UtcNow.AddMinutes(1));
+    private OcrSendReservation Reservation => new(Guid.NewGuid(), 1, 1, DateTimeOffset.UtcNow.AddMinutes(1));
     private static JsonNode Vector(string id)
     {
         using var vectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "canonical-contracts/vectors/g5.v2.json")));
@@ -62,7 +63,7 @@ public sealed class G5ReprocessTests
     }
     private string Outcome()
     {
-        var request = JsonNode.Parse(new G5RequestPreparation(contracts).Prepare(intent.Context, intent.Snapshot, intent.Input, Artifacts.Input, 120))!;
+        var request = JsonNode.Parse(new OcrRequestMapper(contracts).Prepare(intent.Context, intent.Snapshot, intent.Input, Artifacts.Input, 120))!;
         var outcome = Vector("valid-completed");
         foreach (var field in new[] { "request_id", "correlation_id", "purpose", "operation", "target", "attempt_generation", "checksum", "snapshot", "options_digest" })
             outcome[field] = request[field]!.DeepClone();
@@ -76,8 +77,8 @@ public sealed class G5ReprocessTests
     public async Task Authoritative_dispatch_reuses_the_existing_preparation_and_stable_event_identity()
     {
         var subject = Subject();
-        var first = Assert.IsType<G5ConnectorResponse>(await subject.ExecuteAsync(new(2, "dispatch", intent, Reservation), "paperless-django-ocr"));
-        var second = Assert.IsType<G5ConnectorResponse>(await subject.ExecuteAsync(new(2, "dispatch", intent, Reservation with { SendCount = 2 }), "paperless-django-ocr"));
+        var first = Assert.IsType<OcrConnectorResponse>(await subject.ExecuteAsync(new(2, "dispatch", intent, Reservation), "paperless-django-ocr"));
+        var second = Assert.IsType<OcrConnectorResponse>(await subject.ExecuteAsync(new(2, "dispatch", intent, Reservation with { SendCount = 2 }), "paperless-django-ocr"));
         Assert.Equal("confirmed", first.Status);
         Assert.Equal(first.RequestBody, second.RequestBody);
         Assert.Equal(first.RequestDigest, second.RequestDigest);
@@ -95,10 +96,10 @@ public sealed class G5ReprocessTests
     [InlineData("outcome")]
     public async Task Invalid_authoritative_dispatch_has_no_broker_effect(string change)
     {
-        var request = new G5ReprocessRequest(change == "version" ? 1 : 2, "dispatch",
+        var request = new OcrReprocessRequest(change == "version" ? 1 : 2, "dispatch",
             change == "purpose" ? intent with { Context = intent.Context with { Purpose = "compare" } } : intent,
             change == "reservation" ? null : Reservation, Outcome: change == "outcome" ? "unexpected" : null);
-        var result = Assert.IsType<G5ConnectorResponse>(await Subject().ExecuteAsync(request,
+        var result = Assert.IsType<OcrConnectorResponse>(await Subject().ExecuteAsync(request,
             change == "client" ? "diagnostics" : "paperless-django-ocr"));
         Assert.Equal("rejected", result.Status);
         Assert.Empty(transport.Published);
@@ -111,14 +112,14 @@ public sealed class G5ReprocessTests
         var outcome = Outcome();
         transport.Deliveries = [new("1-0", outcome, 1, "signed fixture")];
         var subject = Subject();
-        var candidate = Assert.IsType<G5ConnectorResponse>(await subject.ExecuteAsync(new(2, "receive", intent), "paperless-django-ocr"));
+        var candidate = Assert.IsType<OcrConnectorResponse>(await subject.ExecuteAsync(new(2, "receive", intent), "paperless-django-ocr"));
         Assert.Equal("candidate", candidate.Status);
         Assert.Equal(0, transport.Acknowledged);
-        var receipt = new G5CommittedReceipt(7, candidate.EventId, candidate.BodyDigest!, "received");
-        var confirmed = Assert.IsType<G5ConnectorResponse>(await subject.ExecuteAsync(new(2, "confirm", intent,
+        var receipt = new OcrCommittedReceipt(7, candidate.EventId, candidate.BodyDigest!, "received");
+        var confirmed = Assert.IsType<OcrConnectorResponse>(await subject.ExecuteAsync(new(2, "confirm", intent,
             ConfirmationHandle: candidate.ConfirmationHandle, Receipt: receipt), "paperless-django-ocr"));
         Assert.Equal("acknowledged", confirmed.Status);
-        var materialized = Assert.IsType<G5MaterializedResponse>(await subject.ExecuteAsync(new(2, "materialize", intent,
+        var materialized = Assert.IsType<OcrMaterializedResponse>(await subject.ExecuteAsync(new(2, "materialize", intent,
             Receipt: receipt, Outcome: outcome), "paperless-django-ocr"));
         Assert.Equal("checked service text", materialized.Result.Text);
         Assert.Equal(Artifacts.Archive, materialized.Result.WorkingArchive);
@@ -131,15 +132,15 @@ public sealed class G5ReprocessTests
     public async Task Fresh_connector_reclaims_a_receipt_and_rejects_the_pre_restart_handle()
     {
         transport.Deliveries = [new("1-0", Outcome(), 1, "signed fixture")];
-        var first = Assert.IsType<G5ConnectorResponse>(await Subject().ExecuteAsync(new(2, "receive", intent), "paperless-django-ocr"));
-        var receipt = new G5CommittedReceipt(7, first.EventId, first.BodyDigest!, "received");
+        var first = Assert.IsType<OcrConnectorResponse>(await Subject().ExecuteAsync(new(2, "receive", intent), "paperless-django-ocr"));
+        var receipt = new OcrCommittedReceipt(7, first.EventId, first.BodyDigest!, "received");
         var restarted = Subject();
-        Assert.Equal("rejected", Assert.IsType<G5ConnectorResponse>(await restarted.ExecuteAsync(new(2, "confirm", intent,
+        Assert.Equal("rejected", Assert.IsType<OcrConnectorResponse>(await restarted.ExecuteAsync(new(2, "confirm", intent,
             ConfirmationHandle: first.ConfirmationHandle, Receipt: receipt), "paperless-django-ocr")).Status);
-        var reclaimed = Assert.IsType<G5ConnectorResponse>(await restarted.ExecuteAsync(new(2, "receive", intent), "paperless-django-ocr"));
+        var reclaimed = Assert.IsType<OcrConnectorResponse>(await restarted.ExecuteAsync(new(2, "receive", intent), "paperless-django-ocr"));
         Assert.Equal(first.BodyDigest, reclaimed.BodyDigest);
         Assert.NotEqual(first.ConfirmationHandle, reclaimed.ConfirmationHandle);
-        Assert.Equal("acknowledged", Assert.IsType<G5ConnectorResponse>(await restarted.ExecuteAsync(new(2, "confirm", intent,
+        Assert.Equal("acknowledged", Assert.IsType<OcrConnectorResponse>(await restarted.ExecuteAsync(new(2, "confirm", intent,
             ConfirmationHandle: reclaimed.ConfirmationHandle, Receipt: receipt), "paperless-django-ocr")).Status);
     }
 
@@ -171,9 +172,9 @@ public sealed class G5ReprocessTests
             Directory.CreateDirectory(Path.GetDirectoryName(hold)!);
             await File.WriteAllTextAsync(hold, "{\"role\":\"acl_obligation\",\"released\":false}");
             var raw = contracts.Read(outcome.ToJsonString());
-            var reader = new G5FileArtifacts(Options.Create(new G5RuntimeOptions { ArtifactRoot = root, MaximumPdfBytes = 1024, MaximumTextBytes = 1024 }), contracts);
+            var reader = new OcrFileArtifacts(Options.Create(new OcrConnectorOptions { ArtifactRoot = root, MaximumPdfBytes = 1024, MaximumTextBytes = 1024 }), contracts);
             await reader.ValidateOutcomeAsync(intent, raw, default);
-            var result = await new G5ResultMaterializer(contracts, reader).MaterializeAsync(intent,
+            var result = await new OcrReceiptMaterializer(contracts, reader).MaterializeAsync(intent,
                 new(7, outcome["event_id"]!.GetValue<string>(), Digest(Encoding.UTF8.GetBytes(raw)), "received"), raw);
             Assert.Equal(text, result.Text);
         }
@@ -187,37 +188,37 @@ public sealed class G5ReprocessTests
     {
         var builder = WebApplication.CreateBuilder();
         await using var app = builder.Build();
-        app.MapG5Reprocess(enabled);
+        app.MapOcrReprocessing(enabled);
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
         if (!enabled) Assert.Empty(endpoints);
         else
         {
             var route = Assert.Single(endpoints);
             Assert.Equal("/api/ocr/g5/reprocess", Assert.IsType<RouteEndpoint>(route).RoutePattern.RawText);
-            Assert.Equal(G5ConnectorAuthentication.Policy, Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+            Assert.Equal(OcrConnectorAuthentication.Policy, Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
         }
     }
 
-    private sealed class Artifacts : IG5ConnectorArtifacts, IG5MaterializationArtifacts
+    private sealed class Artifacts : IOcrConnectorArtifacts, IOcrMaterializationArtifacts
     {
         public static readonly byte[] Input = "%PDF-synthetic input"u8.ToArray();
         public static readonly byte[] Archive = "%PDF-synthetic output"u8.ToArray();
         public int Reads;
-        public Task<byte[]> ReadInputAsync(G5Intent request, CancellationToken ct) { Reads++; return Task.FromResult(Input); }
-        public Task ValidateOutcomeAsync(G5Intent request, string outcome, CancellationToken ct) => Task.CompletedTask;
-        public Task<byte[]> ReadAsync(G5Intent request, JsonElement descriptor, string role, CancellationToken ct)
+        public Task<byte[]> ReadInputAsync(OcrIntent request, CancellationToken ct) { Reads++; return Task.FromResult(Input); }
+        public Task ValidateOutcomeAsync(OcrIntent request, string outcome, CancellationToken ct) => Task.CompletedTask;
+        public Task<byte[]> ReadAsync(OcrIntent request, JsonElement descriptor, string role, CancellationToken ct)
         { Reads++; return Task.FromResult(role == "processing_input" ? Input : Archive); }
     }
-    private sealed class Transport : IG5ConnectorTransport
+    private sealed class Transport : IOcrEventTransport
     {
         public string OutcomeStream => "g5.outcomes";
         public string OutcomeGroup => "acl";
         public List<string> Published { get; } = [];
         public int Acknowledged;
-        public IReadOnlyList<G5Delivery> Deliveries = [];
+        public IReadOnlyList<OcrDelivery> Deliveries = [];
         public Task PublishAsync(string body, DateTimeOffset expires, CancellationToken ct) { Published.Add(body); return Task.CompletedTask; }
-        public Task<IReadOnlyList<G5Delivery>> ReceiveAsync(CancellationToken ct) => Task.FromResult(Deliveries);
-        public string? Verify(G5Delivery delivery) => null;
+        public Task<IReadOnlyList<OcrDelivery>> ReceiveAsync(CancellationToken ct) => Task.FromResult(Deliveries);
+        public string? Verify(OcrDelivery delivery) => null;
         public Task AcknowledgeAsync(string id, CancellationToken ct) { Acknowledged++; return Task.CompletedTask; }
     }
 }
