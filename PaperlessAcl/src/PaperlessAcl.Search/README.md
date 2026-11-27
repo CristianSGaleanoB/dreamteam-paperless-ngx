@@ -2,6 +2,38 @@
 
 ## Purpose and architecture
 
+The adapter can optionally request a client-credentials token for each Search request.
+Enable `Acl:Search:Authentication:Enabled` and configure `TokenEndpoint`, `ClientId`,
+`ClientSecret`, and `Scope` under that section. Both the token endpoint and Search URL
+must use HTTPS. Supply the secret through private configuration; do not commit it.
+This does not register the adapter in the ACL host or provision a Keycloak identity.
+
+The ACL host also provides a separate, default-off inbound authentication policy.
+`Acl:SearchInbound:Enabled` enables it with `Authority`, `Audience`, `ClientId`,
+`DispatchScope`, `ClockSkewSeconds`, `MetadataTimeoutSeconds`,
+`RefreshIntervalSeconds`, and `AutomaticRefreshIntervalSeconds`. The current
+policy accepts the Search-specific values `paperless-search-acl`,
+`paperless-django-search`, and `search.request`, respectively, for audience,
+client, and scope. The issuer must use HTTPS. This policy is not a Search route:
+US-038 must apply it to the protected endpoints and configure an approved IAM
+client before enabling delegation. OCR and Search service tokens are not
+interchangeable. The policy does not authorize access to individual documents.
+
+To exercise both authentication boundaries against a real Keycloak and Search
+Service, run `SearchKeycloakIntegrationTests` with these environment variables:
+`US049_AUTHORITY`, `US049_SEARCH_URL`, `US049_DJANGO_SECRET_FILE`,
+`US049_ACL_SECRET_FILE`, and `US049_OCR_SECRET_FILE`. The test process must trust
+the Keycloak CA and resolve the issuer hostname. Secret variables contain file
+paths, not credentials. The test creates a protected in-process ACL probe; it does
+not enable a production Search route. The Search URL must point to a separately
+configured test instance whose candidate endpoint uses the Search authentication
+policy. The test is skipped when `US049_AUTHORITY` is not set.
+
+```sh
+dotnet test PaperlessAcl/tests/PaperlessAcl.Tests/PaperlessAcl.Tests.csproj \
+  --filter FullyQualifiedName~SearchKeycloakIntegrationTests
+```
+
 The Search ACL adapts canonical query JSON and HTTP responses into domain-facing
 models. `SearchHttpAdapter` implements `ISearchAclAdapter`; a single private send
 method owns shared HTTP behavior and each operation supplies its canonical path,
@@ -13,7 +45,7 @@ details out of domain models.
 The authoritative US-024 query contract is
 `search-service/docs/interfaces/search/search-api.v1.yaml` (merged into Search
 `sprint-1` at `101788f`). The source remains a review draft, not operational
-approval. No operational DI registration, endpoint, authentication, indexing,
+approval. No operational DI registration, endpoint, indexing,
 Django integration or OCR behavior is introduced here.
 
 ## Query operations
