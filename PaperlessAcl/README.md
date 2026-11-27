@@ -84,7 +84,12 @@ default:
 With the flag off, the system uses the legacy path unchanged.
 Re-OCR delegates down the same road.
 
-## AWS and full bring-up
+## Historical AWS prototype and full bring-up
+
+This retained prototype is separate from the supported G5 deployment. Use
+[`../scripts/docker/`](../scripts/docker/) through the [Docker runbook](../docker/README.md)
+for current integration. The prototype Compose files moved into `docker/compose/`;
+its AWS credential and transport requirements remain historical, not onboarding defaults.
 
 1. Copy `acl.aws.env.sample` to `acl.aws.env` (git-ignored) with
    bucket, region, and credentials. Never commit real values.
@@ -92,8 +97,9 @@ Re-OCR delegates down the same road.
    Paperless image, which takes several minutes):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.acl-override.yml \
-  -f PaperlessAcl/docker-compose.acl.yml up -d --build
+docker compose -f docker/compose/docker-compose.postgres-tika.yml \
+  -f docker/compose/compose.acl-adapter-prototype.yaml \
+  -f docker/compose/compose.acl-prototype.yaml config --quiet
 ```
 
 The override enables the flag and points Django at `http://acl:8080`
