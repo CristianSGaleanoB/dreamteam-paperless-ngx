@@ -357,118 +357,60 @@ Inspect the task and correlated logs instead of uploading duplicates.
 
 ### Optional Azure Cloud OCR
 
-The complete service-owned procedure and existing-policy refresh are in the sibling
-`ocr-service/README.md`, sections **Optional Azure Cloud OCR** and **Refreshing an
-existing Cloud policy**. For a fresh Local installation, the required commands follow.
+Start the normal integrated environment with the existing setup/build/start commands.
+Local OCR is the fresh-install default and needs no Azure credentials.
 
-Complete the Local installation first; **Azure is optional and disabled in fresh
-state**. Obtain an Azure account/subscription and an approved **Azure AI Document
-Intelligence** resource, its HTTPS endpoint, API key, pricing tier (`F0` or `S0`),
-and an agreed quota/budget. Resource provisioning is external to these scripts; the
-scripts do not create an Azure account or resource. Real submissions require separate
-human data/security/budget authorization and synthetic documents only.
+1. Sign in to Paperless with application-configuration change permission.
+2. Open **Configuration → OCR Settings → Remote OCR**.
+3. Select **Azure AI**, enter the resource HTTPS endpoint and API key, and select
+   the existing Remote OCR mode (`always` or `workflow_only`).
+4. Check the explicit authorization to send document content to external Azure
+   when Cloud processing is intended. Credential, engine and mode changes clear this confirmation.
+   Saving credentials without this authorization keeps new Cloud admission disabled.
+5. Save and review the returned configuration status. A save measures and persists
+   configuration; it does not test the Azure key or perform recognition.
+6. Upload only documents authorized for Cloud processing. Existing option/format,
+   data-use, security and budget restrictions continue to apply. No document was
+   submitted by this implementation task.
 
-From `ocr-service/`, after imports/jobs are idle, prepare the optional capability:
+Credentials travel over authenticated HTTPS from Django through PaperlessAcl to
+OCR Service, separately from document events. OCR Service owns encrypted effective
+credentials. Paperless returns only a masked placeholder and non-sensitive status;
+its existing legacy key, if any, is preserved for legacy selection. Unchanged masks
+preserve the service key. New microservice keys are not written to Paperless's DB.
 
-```bash
-./scripts/docker/stop-apps.sh
-./scripts/docker/setup-cloud.sh
-./scripts/docker/prepare-cloud.sh
-./scripts/docker/select-azure.sh
-./scripts/docker/config.sh
-./scripts/docker/up.sh
-./scripts/docker/status.sh
-```
+Provider selection and credential rotation need no rebuild, environment-file edit,
+API-key file, policy-generation command or terminal submission authorization.
+Select an empty Remote OCR engine for Local, or use `workflow_only` without a Cloud
+override. Local selection preserves credentials and admitted Cloud recovery.
 
-`setup-cloud.sh` prompts for endpoint (for example,
-`https://<RESOURCE_NAME>.cognitiveservices.azure.com/`), tier and API key using hidden
-terminal input. Enter the actual key locally; never place it in command arguments.
-New settings/key files are created under
-`${XDG_CONFIG_HOME:-$HOME/.config}/sd6-azure/`; OCR's private state receives `azure.env`
-and the required bindings. Existing settings are reused without rotation. No files
-from another developer's environment are needed.
+If save fails, Cloud is not reported active. Retry an unchanged failed save using
+its retained operation ID. On a revision conflict, reload and review before saving
+again. An uncertain cross-service commit is shown as out of sync and blocks new
+Cloud snapshots until reconciled. Do not resubmit documents to work around it.
 
-`prepare-cloud.sh` measures the existing unified image **offline, without networking
-or Azure credential mounts**. It saves immutable policy bundles and measured image
-bindings, enables optional Cloud/recovery capability through the guarded provider
-transition, and refreshes a discovered sibling Paperless binding. It preserves the
-administrative default and paused submissions. `select-azure.sh` sets the administrative
-provider required by the submission-resume gate; per-request UI Local selection still
-works. `stop-apps.sh` also stops a discovered paired Paperless webserver/ACL, while
-leaving databases, brokers and IAM running. Resolve every refusal before continuing.
+Existing Cloud provider restrictions remain: unsupported transforms/modes fail
+explicitly; UI configuration does not expand OCR compatibility. In particular,
+use supported Cloud OCR options (clean `none`, deskew/rotation disabled, color `RGB`)
+when recognition is required. Tier and finite budgets stay service deployment policy;
+normal fresh runtime uses the existing conservative F0 policy. No paid fallback.
 
-For an **existing Paperless integration**, deploy its refreshed configuration after
-OCR preparation, from the sibling `paperless-ngx/`:
+Implementation and upgrade details: [UI configuration lifecycle](docker/README.md#ui-driven-azure-configuration-and-upgrades).
 
-```bash
-./scripts/docker/integrate.sh --refresh-provider
-./scripts/docker/setup.sh
-./scripts/docker/config.sh
-./scripts/docker/build.sh
-./scripts/docker/up-integrated.sh
-./scripts/docker/status.sh
-```
+For an existing IAM realm, normal OCR startup verifies the new scopes. Apply the
+[additive operator upgrade](../ocr-service/docker/keycloak/README.md#azure-administration-scope-migration) if prompted; it preserves
+clients, users and existing credentials. Fresh installations need no IAM upgrade
+command. Startup applies Django migration 0017 and OCR migration 005 automatically
+through their existing migration entries. Back up the OCR database with its persistent
+`azure-keyring` volume; container recreation keeps both. Historical credential files
+remain compatibility inputs and never override UI-managed configuration.
 
-Refresh must precede setup when the saved binding is stale. For a **new Paperless
-installation**, use the fresh integration sequence with `setup.sh` then
-`integrate.sh --ocr-state "$ocr_state"` instead. No Azure endpoint/key is copied to
-Paperless, and no separate Cloud stack or additional runtime container is created.
-
-**Selection in Paperless:** in **Configuration → OCR Settings → Remote OCR**, set
-**Remote OCR Engine = `azureai`** and **Remote OCR Mode = `always`**, then save.
-Alternatively, `workflow_only` requires an explicit Cloud workflow/reprocess override.
-The UI **Remote OCR Endpoint** and **Remote OCR API Key** fields belong to the original
-legacy Cloud path; they do not configure or synchronize OCR Service. Its credentials
-must be configured through the service-owned scripts above. Stored application settings
-have precedence over environment defaults; clearing a stored field can reveal a fallback.
-
-Preparation and UI selection do not unpause Azure. After separate authorization, with
-no unrelated Cloud work queued, use these commands from `ocr-service/`:
-
-```bash
-./scripts/docker/cloud.sh resume-submissions --authorize-synthetic-submissions
-# Upload the separately authorized synthetic document once through Paperless.
-# After observing its outcome, pause new submissions:
-./scripts/docker/cloud.sh pause-submissions
-```
-
-These gate changes may recreate the OCR application. Pausing prevents new submissions
-while preserving supported saved-operation retrieval/recovery. Do not resume merely to
-check readiness. Cloud status can report healthy containers but unavailable readiness
-while paused; it makes no Azure health request.
-
-For a bounded recognition demonstration, use one approved one-page synthetic PDF,
-OCR mode `force`, clean `none`, deskew/rotation disabled and color strategy `RGB`.
-A digital PDF may otherwise use source text without calling Azure. Redo and active
-clean/deskew/rotation/color transforms are not fully supported by the Cloud path;
-unsupported options fail explicitly. This is not a full Cloud compatibility claim.
-Confirm provider **`azure-document-intelligence`**, execution phase and successful
-outcome, then confirm Paperless's resulting content and completed intake. The UI alias
-`azureai`, provider identity or a completed job alone does not prove an external call
-or final materialization. On uncertainty, pause and retain the existing request.
-
-**Return to Local for new Paperless work:** set `workflow_only`, remove any Cloud
-workflow/reprocess override and save. This UI change needs no rebuild or restart;
-admitted requests keep their original provider. Pause Cloud submissions when the
-approved Cloud exercise ends. To change the administrative service default as well,
-from `ocr-service/`, after quiescing work:
-
-```bash
-./scripts/docker/stop-apps.sh
-./scripts/docker/select-local.sh
-./scripts/docker/config.sh
-./scripts/docker/up.sh
-./scripts/docker/status.sh
-```
-
-Restart paired Paperless with its `up-integrated.sh` and `status.sh` afterward.
-Selecting Local retains configured Cloud recovery and never discards admitted jobs.
-
-If a retained Cloud policy already exists and the image/configuration changes, use the
-OCR README's guarded `prepare-cloud.sh --refresh-policy` maintenance sequence instead
-of overwriting/deleting policies. Restore trusted old images for retained work when
-required. Initial configuration, offline qualification and real Azure execution are
-separate evidence; this documentation task makes no real Azure calls.
+This change is compiled and covered by focused component/offline checks. On
+November 27, 2026, both updated Docker stacks passed readiness and one synthetic
+Local API upload completed through ACL/G5 with durable publication, receipt and
+canonical text. Authenticated configuration reads passed without Azure credentials.
+Real Azure E2E, manual browser interaction and post-publication fresh-clone verification
+are **NOT RUN**. Designated Critical security review remains required. See [current validation](#verification-evidence-and-limits).
 
 ### Daily operations and logs
 
@@ -690,8 +632,8 @@ free -h
 | Integration configuration missing                 | Complete OCR build/start/status, then Paperless setup/integrate/config/build/up-integrated in that order. Both checkouts must use the same Docker daemon.                                    |
 | Provider/manifest binding changed                 | On an existing integration run `integrate.sh --refresh-provider` before Paperless setup/config/build/start. Do not hand-edit measured pins.                                                  |
 | TLS, broker or authentication failure             | Check host time, certificate validity, matching state/volumes and supported ACL/UID mappings. Preserve TLS, authentication and integrity checks.                                             |
-| Cloud disabled / `OCR_CLOUD_POLICY_CONFIGURATION` | Complete service-owned setup/policy preparation and integration refresh. UI endpoint/key values alone do not configure OCR Service. Local needs no Azure.                                    |
-| Missing Azure configuration                       | Obtain the approved resource endpoint/tier/key and run `setup-cloud.sh` in a secure terminal. Configuration grants no submission authorization.                                              |
+| Cloud disabled / `OCR_CLOUD_POLICY_CONFIGURATION` | Save the endpoint/key in Paperless and explicitly authorize Cloud. Review service status and IAM scope migration for an existing realm. Local needs no Azure.                                |
+| Missing Azure configuration                       | Enter the approved endpoint/key in Paperless Remote OCR. Saving credentials alone grants no submission authorization.                                                                        |
 | Cloud configured but no recognition               | Check pause gate, effective UI mode/overrides, accepted policy and supported options. Source-text handling may need no external recognition.                                                 |
 
 If **18000 is occupied**, choose `SD6_WEB_PORT=18010` before setup of a fresh,
@@ -715,8 +657,14 @@ earlier reproducibility checks used independent source copies. **A real clone fr
 remote repositories and a full build without cache have not been verified.** No real
 Azure request was made during the current clean installation. Historical Azure
 experiments are separate evidence. These results do not establish complete format
-parity, full CI/CD, production/security acceptance or human approval. This documentation
-update uses static checks only. See [Docker qualification evidence](docker/README.md)
+parity, full CI/CD, production/security acceptance or human approval.
+The updated UI configuration deployment now passes OCR/Paperless readiness and
+synthetic Local E2E: eight + six runtime containers, authenticated administrative
+connectivity, successful Local `OcrCompleted`, published outbox, received receipt and
+applied intake. Document 1 contains “This is a test document.” No Azure endpoint/key
+is configured; Cloud remains unauthorized. Real Azure and manual browser verification
+remain pending. The Paperless build emitted missing-translation warnings; these did
+not prevent compilation or readiness. See [Docker qualification evidence](docker/README.md)
 for the earlier campaigns and their boundaries.
 
 ## Upstream Paperless-ngx

@@ -8,6 +8,7 @@ services:
         required: true
     environment:
       PAPERLESS_TIKA_ENABLED: 'false'
+      PAPERLESS_OCR_AZURE_ADMINISTRATION_ENABLED: 'true'
     volumes:
       - type: bind
         source: ${SD6_CONNECTOR_SECRET_ROOT:?Run integrate.sh}
@@ -59,6 +60,9 @@ services:
       - path: ${SD6_ACL_ENV_FILE:?Run integrate.sh}
         required: true
     environment:
+      Acl__AzureAdministration__Enabled: 'true'
+      Acl__AzureAdministration__ServiceOrigin: https://ocr-service:8443
+      Acl__AzureAdministration__PolicySecretFile: /run/ocr-acl/policy-oauth-secret
       Acl__G5__Runtime__MultiformatEngineDigest: ${SD6_MULTIFORMAT_MANIFEST_SHA256:-}
     volumes:
       - type: bind

@@ -251,3 +251,46 @@ integrity and does not generate a replacement credential.
 
 See the [contract deployment verification record](contract-deployment-verification.md)
 for scope, tests, candidate-source evidence and publication/recovery commands.
+
+## UI-driven Azure configuration and upgrades
+
+Use the existing Paperless Remote OCR fields and explicit Cloud authorization.
+The application control plane uses authenticated HTTPS; OCR events remain unchanged.
+Local is the default without Azure credentials. No terminal Azure provisioning,
+manual policy generation or provider activation is required on a fresh installation.
+
+OCR Service encrypts Azure versions in its own PostgreSQL database. Its automatically
+created Data Protection keys persist in the private `azure-keyring` volume mounted
+at `/var/ocr-secrets`. Back up and restore that volume together with the OCR database.
+Host/root access to both permits decryption; this is local deployment secret storage,
+not an external KMS. Losing the key ring makes retained credentials unrecoverable.
+Never publish it, put it in images, or remove it as cleanup.
+
+Normal Paperless startup applies Django migration **0017** for non-secret accepted
+configuration metadata. OCR startup applies its explicit **005** migration for encrypted
+configuration and revision/idempotency state. Preserve the OCR database and key-ring
+volume together. No active database was migrated by this task.
+
+For existing IAM realms, follow the additive
+[scope upgrade](../../ocr-service/docker/keycloak/README.md#azure-administration-scope-migration)
+using a separate operator token, then start OCR before integrated Paperless. Normal
+OCR startup verifies scopes; application service accounts receive no realm management.
+Historical file-based Cloud policies/credentials remain compatibility inputs; UI-managed
+revisions take precedence. No private files or policies are automatically deleted.
+
+The UI preserves explicit authorization when loading/saving/discarding configuration,
+clears it when credentials, engine or mode change, and retains the same operation identity
+for an unchanged uncertain-save retry. API key masks are omitted from updates;
+actual service keys are never returned or newly persisted in Django. Local selection
+revokes new Cloud admission while retained jobs keep their execution identity. Its
+UI-managed empty engine overrides a historical Azure deployment setting in the
+microservice adapter; legacy preference resolution remains unchanged. The affected
+configuration/General routing suite passed 45 tests and two subtests.
+
+Focused compilation and offline tests are recorded in
+[OCR validation](../../ocr-service/docker/README.md#focused-verification-of-the-ui-configuration-change).
+They include Django permission, masking, persistence, uncertain retry and policy checks,
+Angular component/service tests and ACL authentication/transport checks. Updated Docker
+deployment, real Azure E2E and post-publication fresh-clone verification remain **NOT RUN**.
+Critical security review remains required. Earlier historical qualification results
+have not been relabeled as evidence for this change.

@@ -2,7 +2,6 @@
 import argparse
 import base64
 import json
-import os
 import subprocess
 import sys
 import time
@@ -22,7 +21,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Explicitly authorize one synthetic one-page Azure F0 upload through isolated Paperless; always pause submissions afterward.",
+        description="Submit one synthetic one-page Azure F0 upload after explicit Paperless UI authorization; revoke new Cloud admission afterward.",
     )
     parser.add_argument(
         "--authorize-f0-single-page",
@@ -35,20 +34,7 @@ def main():
     if not dev.docker(*dev.compose("ps", "-q", "webserver")).strip():
         raise RuntimeError("Start the isolated Paperless cloud environment first")
     binding = json.loads((dev.STATE / "integration.json").read_text())
-    if binding.get("provider") != "azure-document-intelligence":
-        raise RuntimeError("The selected Paperless binding is not Azure")
     ocr = Path(binding["ocr_state"])
-    if dev.read_ocr_binding(ocr)["provider"] != "azure-document-intelligence":
-        raise RuntimeError("Authoritative OCR provider selection is not Azure")
-    azure = dict(
-        line.split("=", 1)
-        for line in (ocr / "azure.env").read_text().splitlines()
-        if "=" in line
-    )
-    if azure.get("CloudExecution__PricingTier", "").strip("'\"") != "F0":
-        raise RuntimeError("This bounded test requires F0; no tier change is performed")
-    if azure.get("CloudExecution__SubmissionPaused", "").strip("'\"") != "true":
-        raise RuntimeError("Pause submissions before starting the bounded test")
     login = dict(
         line.split(": ", 1)
         for line in (dev.STATE / "login.txt").read_text().splitlines()
@@ -59,12 +45,17 @@ def main():
     url = "http://127.0.0.1:" + str(dev.web_port())
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
-    def request(path, data=None, content_type=None):
+    def request(path, data=None, content_type=None, *, method=None):
         headers = {"Authorization": "Basic " + authorization}
         if content_type:
             headers["Content-Type"] = content_type
         with opener.open(
-            urllib.request.Request(url + path, data=data, headers=headers),
+            urllib.request.Request(
+                url + path,
+                data=data,
+                headers=headers,
+                method=method,
+            ),
             timeout=30,
         ) as response:
             return json.load(response)
@@ -123,20 +114,20 @@ def main():
         + document
         + ("\r\n--" + boundary + "--\r\n").encode()
     )
-    ocr_repository = Path(json.loads((ocr / "ready.json").read_text())["repository"])
-    ocr_command = ocr_repository / "scripts/docker/cloud.sh"
-    environment = dict(os.environ, SD6_OCR_STATE=str(ocr))
-
-    def gate(action):
-        arguments = [str(ocr_command), action]
-        if action == "resume-submissions":
-            arguments.append("--authorize-synthetic-submissions")
-        result = subprocess.run(arguments, env=environment, capture_output=True)
-        if result.returncode:
-            raise RuntimeError("Cloud submission gate action failed: " + action)
+    configs = request("/api/config/")
+    config = configs[0]
+    service = config.get("remote_ocr_service_status", {})
+    if (
+        not service.get("available")
+        or not service.get("synchronized")
+        or not service.get("authorized")
+        or config.get("remote_ocr_engine") != "azureai"
+    ):
+        raise RuntimeError(
+            "Configure and explicitly authorize Azure through Paperless UI before this bounded helper",
+        )
 
     try:
-        gate("resume-submissions")
         task_id = request(
             "/api/documents/post_document/",
             body,
@@ -168,7 +159,18 @@ def main():
             "Synthetic task did not finish within 240 seconds; do not resubmit automatically",
         )
     finally:
-        gate("pause-submissions")
+        request(
+            f"/api/config/{config['id']}/",
+            json.dumps(
+                {
+                    "remote_ocr_cloud_authorized": False,
+                    "remote_ocr_configuration_revision": service["revision"],
+                    "remote_ocr_configuration_operation": str(uuid.uuid4()),
+                },
+            ).encode(),
+            "application/json",
+            method="PATCH",
+        )
         sys.stdout.write(
             "Cloud submissions paused. Saved-operation retrieval and recovery remain intact.\n",
         )

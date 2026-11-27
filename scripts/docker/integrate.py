@@ -37,6 +37,7 @@ def django_config(pin, cloud, *, cloud_pin=None):
     }
     values.update(
         OCR_SERVICE_MICROSERVICE="true",
+        PAPERLESS_OCR_AZURE_ADMINISTRATION_ENABLED="true",
         PAPERLESS_OCR_G1_ENABLED="true",
         PAPERLESS_OCR_G5_CONNECTOR_ENABLED="true",
         PAPERLESS_OCR_I8_INTAKE_ENABLED="true",
@@ -67,6 +68,9 @@ def acl_config(connector, pin, cloud, cloud_pins=None):
     values.update(
         ASPNETCORE_ENVIRONMENT="Production",
         Acl__G5__Enabled="true",
+        Acl__AzureAdministration__Enabled="true",
+        Acl__AzureAdministration__ServiceOrigin="https://ocr-service:8443",
+        Acl__AzureAdministration__PolicySecretFile="/run/ocr-acl/policy-oauth-secret",
         Acl__G5__Intake__Enabled="true",
         Acl__G5__Reprocess__Enabled="true",
         Acl__G5__Runtime__CatalogRoot="/app/canonical-contracts",
@@ -159,16 +163,9 @@ def atomic_write(path, content):
 
 
 def report_capability(binding):
-    if binding["cloud_pin"]:
-        sys.stdout.write(
-            "Cloud capability: accepted policy exported to Django and ACL; submission authorization is separate.\n",
-        )
-    else:
-        sys.stdout.write(
-            "Cloud capability: disabled; Azure UI requests will fail OCR_CLOUD_POLICY_CONFIGURATION. "
-            "For optional Azure, run OCR prepare-cloud.sh (or --refresh-policy for a changed retained policy), "
-            "then refresh this integration before application recreation. Local OCR remains available.\n",
-        )
+    sys.stdout.write(
+        "Azure configuration: use Paperless Configuration > OCR > Remote OCR; save credentials and explicitly authorize external processing. Local remains the fresh-install default.\n",
+    )
 
 
 def main():
