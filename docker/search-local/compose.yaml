@@ -1,15 +1,12 @@
 # Local development only: Paperless -> Search ACL -> Search Service -> Elasticsearch.
 # Start it with "bash stack.sh up"; see README.md.
 name: claude-search-local
-
 x-images:
   # Paperless 3.2.1, the version of this branch.
   paperless: &paperless-image ghcr.io/paperless-ngx/paperless-ngx@sha256:5fa76604a81df6945086e0837b14b56543d137e8ce4f311cc5d9ebe907e74e79
-
 # Paperless and Search must resolve "today" with the same calendar.
 x-time-zone: &time-zone ${PAPERLESS_TIME_ZONE:-UTC}
 x-authority: &authority https://keycloak:8443/realms/paperless-search
-
 x-search: &search
   image: claude-search-local/search:dev
   environment: &search-environment
@@ -28,7 +25,6 @@ x-search: &search
     SearchIndex__Language: en
   volumes:
     - ./.local/certs:/certs:ro
-
 services:
   # One-shot tools used by stack.sh.
   secrets:
@@ -39,7 +35,6 @@ services:
     volumes:
       - ./generate-secrets.sh:/scripts/generate-secrets.sh:ro
       - ./.local:/out
-
   provision:
     profiles: [tools]
     image: *paperless-image
@@ -60,7 +55,6 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
-
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.1
     command: [start-dev, --import-realm]
@@ -87,7 +81,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 60
-
   elasticsearch:
     image: search-service-elasticsearch:8.19.0-icu
     build: ../../../search-service/docker/elasticsearch
@@ -100,7 +93,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 60
-
   # Valkey for the Search stream. Search shares this network namespace because
   # its consumer only accepts a plaintext broker on loopback (Development).
   search-broker:
@@ -113,21 +105,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
-
   search-init:
-    <<: *search
+    !!merge <<: *search
     pull_policy: never
     command: [--initialize-search-index]
     depends_on:
       elasticsearch:
         condition: service_healthy
-
   search-api:
-    <<: *search
+    !!merge <<: *search
     build: ../../../search-service
     network_mode: service:search-broker
     environment:
-      <<: *search-environment
+      !!merge <<: *search-environment
       SearchAuthentication__Enabled: "true"
       SearchAuthentication__Authority: *authority
       SearchAuthentication__Audience: search-service
@@ -155,7 +145,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
-
   # Search-only ACL: the historical OCR adapters stay off.
   acl:
     image: claude-search-local/acl:dev # built by stack.sh
@@ -190,7 +179,6 @@ services:
       keycloak:
         condition: service_healthy
     healthcheck: *tls-port-healthcheck
-
   paperless-broker:
     image: valkey/valkey:9-alpine
     healthcheck:
@@ -198,7 +186,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
-
   # The stock image with this branch's src/ copied over it. SQLite database.
   webserver:
     image: claude-search-local/paperless:dev

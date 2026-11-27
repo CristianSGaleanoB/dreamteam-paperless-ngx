@@ -1417,8 +1417,7 @@ identity provider.
 
 #### [`PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES=<int>`](#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES) {#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES}
 
-: Largest number of candidates a single search may return, between 1 and
-1000000. Candidates are counted before permissions are applied. A search that
+: Largest number of candidates a single search may return, between 1 and 1000000. Candidates are counted before permissions are applied. A search that
 exceeds the maximum fails; partial results are never returned.
 
     Defaults to 10000.

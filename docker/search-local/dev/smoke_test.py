@@ -1,3 +1,4 @@
+# ruff: noqa: INP001, T201 - standalone development script
 """End-to-end smoke test, run by "bash stack.sh smoke" inside Paperless.
 
 Users and tokens are prepared with the ORM; every search, selection and upload

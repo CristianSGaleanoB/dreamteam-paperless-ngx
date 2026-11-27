@@ -19,10 +19,10 @@ Es solo para desarrollo local; no lo uses en un servidor.
 
 Desde `paperless-ngx/docker/search-local`:
 
-| Paso    | Comando              | Qué esperar                                          |
-| ------- | -------------------- | ---------------------------------------------------- |
-| Arrancar | `bash stack.sh up`    | Termina mostrando la URL de Paperless                |
-| Probar   | `bash stack.sh smoke` | Solo líneas `PASS`; un `FAIL` detiene la prueba      |
+| Paso     | Comando               | Qué esperar                                           |
+| -------- | --------------------- | ----------------------------------------------------- |
+| Arrancar | `bash stack.sh up`    | Termina mostrando la URL de Paperless                 |
+| Probar   | `bash stack.sh smoke` | Solo líneas `PASS`; un `FAIL` detiene la prueba       |
 | Parar    | `bash stack.sh down`  | Borra contenedores **y datos** (documentos incluidos) |
 
 `up` genera una CA local, certificados y secretos en `.local/` (ignorada por
@@ -64,10 +64,10 @@ Para quitar un documento del índice de Search sin borrarlo de Paperless:
 
 Se definen al ejecutar `up`:
 
-| Variable              | Por defecto | Para qué                                                       |
-| --------------------- | ----------- | -------------------------------------------------------------- |
+| Variable              | Por defecto | Para qué                                                          |
+| --------------------- | ----------- | ----------------------------------------------------------------- |
 | `PAPERLESS_TIME_ZONE` | `UTC`       | Zona horaria de Paperless y de Search (siempre la misma en ambos) |
-| `SEARCH_LOCAL_PORT`   | `28000`     | Puerto local de Paperless (solo `127.0.0.1`)                   |
+| `SEARCH_LOCAL_PORT`   | `28000`     | Puerto local de Paperless (solo `127.0.0.1`)                      |
 
 ```bash
 PAPERLESS_TIME_ZONE=America/La_Paz bash stack.sh up
@@ -75,12 +75,12 @@ PAPERLESS_TIME_ZONE=America/La_Paz bash stack.sh up
 
 ## Cómo está armado
 
-| Pieza          | De dónde sale                                                               |
-| -------------- | --------------------------------------------------------------------------- |
-| Paperless      | Imagen oficial 3.2.1 con el `src/` de tu rama copiado encima (SQLite)        |
-| ACL            | `PaperlessAcl/Dockerfile`, solo búsqueda (`Acl:Historical:Enabled=false`)    |
-| Search Service | `Dockerfile` de `search-service`; comparte red con su Valkey (loopback)      |
-| Keycloak       | Modo desarrollo; los dos clientes se crean con `search_iam_provision.py`     |
+| Pieza          | De dónde sale                                                             |
+| -------------- | ------------------------------------------------------------------------- |
+| Paperless      | Imagen oficial 3.2.1 con el `src/` de tu rama copiado encima (SQLite)     |
+| ACL            | `PaperlessAcl/Dockerfile`, solo búsqueda (`Acl:Historical:Enabled=false`) |
+| Search Service | `Dockerfile` de `search-service`; comparte red con su Valkey (loopback)   |
+| Keycloak       | Modo desarrollo; los dos clientes se crean con `search_iam_provision.py`  |
 
 Tras cambiar código, `bash stack.sh up` vuelve a compilar lo necesario.
 

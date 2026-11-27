@@ -31,26 +31,26 @@ outbound setting is invalid.
 
 Configuration keys (environment variables use `__` instead of `:`):
 
-| Key | Value |
-| --- | --- |
-| `Acl:Search:Enabled` | `true` adds the route; default `false` |
-| `Acl:Search:BaseUrl` | Search Service origin, HTTPS |
-| `Acl:Search:RequestTimeout` | Optional TimeSpan, default `00:00:30`; covers token request and Search call |
-| `Acl:Search:MaxResponseBytes` | Optional, default `4194304` |
-| `Acl:Search:Authentication:Enabled` | Must be `true` |
-| `Acl:Search:Authentication:TokenEndpoint` | HTTPS token endpoint |
-| `Acl:Search:Authentication:ClientId` | ACL identity, for example `paperless-acl-search` |
-| `Acl:Search:Authentication:ClientSecret` | Private; never commit it |
-| `Acl:Search:Authentication:Scope` | One scope, for example `search.query` |
-| `Acl:SearchInbound:Enabled` | Must be `true` |
-| `Acl:SearchInbound:Authority` | HTTPS issuer |
-| `Acl:SearchInbound:Audience` | `paperless-search-acl` |
-| `Acl:SearchInbound:ClientId` | `paperless-django-search` |
-| `Acl:SearchInbound:DispatchScope` | `search.request` |
-| `Acl:SearchInbound:ClockSkewSeconds` | 0 to 300 |
-| `Acl:SearchInbound:MetadataTimeoutSeconds` | 1 to 30 |
-| `Acl:SearchInbound:RefreshIntervalSeconds` | 1 to 3600 |
-| `Acl:SearchInbound:AutomaticRefreshIntervalSeconds` | 300 to 86400 |
+| Key                                                 | Value                                                                       |
+| --------------------------------------------------- | --------------------------------------------------------------------------- |
+| `Acl:Search:Enabled`                                | `true` adds the route; default `false`                                      |
+| `Acl:Search:BaseUrl`                                | Search Service origin, HTTPS                                                |
+| `Acl:Search:RequestTimeout`                         | Optional TimeSpan, default `00:00:30`; covers token request and Search call |
+| `Acl:Search:MaxResponseBytes`                       | Optional, default `4194304`                                                 |
+| `Acl:Search:Authentication:Enabled`                 | Must be `true`                                                              |
+| `Acl:Search:Authentication:TokenEndpoint`           | HTTPS token endpoint                                                        |
+| `Acl:Search:Authentication:ClientId`                | ACL identity, for example `paperless-acl-search`                            |
+| `Acl:Search:Authentication:ClientSecret`            | Private; never commit it                                                    |
+| `Acl:Search:Authentication:Scope`                   | One scope, for example `search.query`                                       |
+| `Acl:SearchInbound:Enabled`                         | Must be `true`                                                              |
+| `Acl:SearchInbound:Authority`                       | HTTPS issuer                                                                |
+| `Acl:SearchInbound:Audience`                        | `paperless-search-acl`                                                      |
+| `Acl:SearchInbound:ClientId`                        | `paperless-django-search`                                                   |
+| `Acl:SearchInbound:DispatchScope`                   | `search.request`                                                            |
+| `Acl:SearchInbound:ClockSkewSeconds`                | 0 to 300                                                                    |
+| `Acl:SearchInbound:MetadataTimeoutSeconds`          | 1 to 30                                                                     |
+| `Acl:SearchInbound:RefreshIntervalSeconds`          | 1 to 3600                                                                   |
+| `Acl:SearchInbound:AutomaticRefreshIntervalSeconds` | 300 to 86400                                                                |
 
 A host that only serves search can set `Acl:Historical:Enabled=false` to leave out the
 OCR adapters. The process must trust the certificate authority of both HTTPS
@@ -65,19 +65,19 @@ call to Search.
 Errors use `{code, message, retryable, correlationId}` with fixed messages. No remote
 text or exception detail is returned, and a failure is never an empty success.
 
-| Status | `code` | Cause |
-| --- | --- | --- |
-| 400 | `INVALID_MODE` | Missing or unknown mode |
-| 400 | `QUERY_TOO_LONG` | Query over 4096 code points or body over 128 KiB |
-| 400 | `INVALID_QUERY` | Any other contract violation, or a bad correlation header |
-| 400 | Code returned by Search | Search rejected the query or cursor |
-| 401 | `UNAUTHENTICATED_SERVICE` | Missing or invalid caller token |
-| 403 | `FORBIDDEN_SERVICE` | Valid token without the approved client or scope |
-| 410 | `CURSOR_EXPIRED` | Search expired the cursor |
-| 429 | `OVERLOADED` | Search is overloaded |
-| 500 | `INTERNAL_ERROR` | Search server error, unexpected status, invalid or oversized response, or ACL fault |
-| 503 | `SERVICE_UNAVAILABLE` | Search or token endpoint unreachable or refused the ACL identity |
-| 504 | `TIMEOUT` | Search reported a timeout or the ACL deadline expired |
+| Status | `code`                    | Cause                                                                               |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------- |
+| 400    | `INVALID_MODE`            | Missing or unknown mode                                                             |
+| 400    | `QUERY_TOO_LONG`          | Query over 4096 code points or body over 128 KiB                                    |
+| 400    | `INVALID_QUERY`           | Any other contract violation, or a bad correlation header                           |
+| 400    | Code returned by Search   | Search rejected the query or cursor                                                 |
+| 401    | `UNAUTHENTICATED_SERVICE` | Missing or invalid caller token                                                     |
+| 403    | `FORBIDDEN_SERVICE`       | Valid token without the approved client or scope                                    |
+| 410    | `CURSOR_EXPIRED`          | Search expired the cursor                                                           |
+| 429    | `OVERLOADED`              | Search is overloaded                                                                |
+| 500    | `INTERNAL_ERROR`          | Search server error, unexpected status, invalid or oversized response, or ACL fault |
+| 503    | `SERVICE_UNAVAILABLE`     | Search or token endpoint unreachable or refused the ACL identity                    |
+| 504    | `TIMEOUT`                 | Search reported a timeout or the ACL deadline expired                               |
 
 `retryable` is `true` only for a 429, 503 or 504 that Search itself marked retryable
 with a matching correlation ID. A missing or invalid correlation header gets a new

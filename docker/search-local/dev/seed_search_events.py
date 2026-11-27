@@ -1,3 +1,4 @@
+# ruff: noqa: INP001, T201 - standalone development script
 """DEV ONLY: stand-in for the US-047 publisher, which does not exist yet.
 
 Publishes canonical Search events (search-service/docs/interfaces/search) for
@@ -32,9 +33,7 @@ _STREAM = "search.indexing.v1"
 
 
 def publish_upserts(documents) -> int:
-    return _publish(
-        _envelope("upsert", doc.pk, payload_of=doc) for doc in documents
-    )
+    return _publish(_envelope("upsert", doc.pk, payload_of=doc) for doc in documents)
 
 
 def publish_deletes(document_ids) -> int:
