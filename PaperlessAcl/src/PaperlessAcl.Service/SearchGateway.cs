@@ -4,7 +4,7 @@ using PaperlessAcl.Service.Endpoints;
 
 namespace PaperlessAcl.Service;
 
-/// <summary>Default-off composition of the inbound Search route and the outbound Search ACL adapter.</summary>
+/// <summary>Default-off composition of the inbound Search routes and the outbound Search ACL adapter.</summary>
 public static class SearchGateway
 {
   public const string Switch = "Acl:Search:Enabled";
@@ -17,7 +17,7 @@ public static class SearchGateway
 	if (!configuration.GetValue<bool>("Acl:Search:Authentication:Enabled"))
 	  throw new InvalidOperationException($"{Switch} requires Acl:Search:Authentication:Enabled.");
 	services.AddSearchAcl(configuration);
-	// The scheme serves only this route, so its failures use the Search contract error body.
+	// The scheme serves only these routes, so its failures use the Search contract error body.
 	services.Configure<JwtBearerOptions>(SearchConnectorAuthentication.Scheme, jwt => jwt.Events = new JwtBearerEvents
 	{
 	  OnChallenge = context =>

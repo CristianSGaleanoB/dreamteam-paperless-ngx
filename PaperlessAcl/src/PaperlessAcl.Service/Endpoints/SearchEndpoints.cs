@@ -5,56 +5,71 @@ using PaperlessAcl.Search.Transport;
 
 namespace PaperlessAcl.Service.Endpoints;
 
-/// <summary>Candidate search for Paperless. Results are candidates; Paperless authorizes documents.</summary>
+/// <summary>Search queries for Paperless. Results are candidates; Paperless authorizes documents.</summary>
 public static class SearchEndpoints
 {
-  // Fits a 4096 code point query and cursor even when every character is JSON-escaped.
+  // Fits two 4096 code point strings even when every character is JSON-escaped, and the three of a
+  // suggestion request unless all of them are escaped supplementary characters.
   private const int MaxRequestBytes = 128 * 1024;
   private const string CorrelationHeader = "X-Correlation-Id";
+  private const string QueryTooLong = "QUERY_TOO_LONG";
+  // The suggestion operations declare no QUERY_TOO_LONG code.
+  private const string InvalidQuery = "INVALID_QUERY";
 
   public static void MapSearchGateway(this WebApplication app, bool enabled)
   {
-	if (enabled)
-	  app.MapPost("/api/v1/search/candidates", SearchCandidatesAsync)
-		  .RequireAuthorization(SearchConnectorAuthentication.Policy);
+	if (!enabled) return;
+	var routes = app.MapGroup("/api/v1/search").RequireAuthorization(SearchConnectorAuthentication.Policy);
+	MapQuery(routes, "/candidates", QueryTooLong, SearchJson.ReadCandidatesRequest,
+		(adapter, request, id, ct) => adapter.SearchCandidatesAsync(request, id, ct), SearchJson.Serialize);
+	MapQuery(routes, "/highlights", QueryTooLong, SearchJson.ReadHighlightsRequest,
+		(adapter, request, id, ct) => adapter.GetHighlightsAsync(request, id, ct), SearchJson.Serialize);
+	MapQuery(routes, "/suggestions", InvalidQuery, SearchJson.ReadSuggestTermsRequest,
+		(adapter, request, id, ct) => adapter.SuggestTermsAsync(request, id, ct), SearchJson.Serialize);
+	MapQuery(routes, "/suggestions/supporting-documents", InvalidQuery, SearchJson.ReadSupportRequest,
+		(adapter, request, id, ct) => adapter.GetSuggestionSupportAsync(request, id, ct), SearchJson.Serialize);
   }
 
   internal static Task WriteAuthenticationError(HttpContext context, int status, string code) =>
 	  Error(status, code, retryable: false, Correlate(context) ?? Guid.NewGuid()).ExecuteAsync(context);
 
-  private static async Task<IResult> SearchCandidatesAsync(
-	  HttpContext context, ISearchAclAdapter adapter, ILoggerFactory loggers, CancellationToken ct)
-  {
-	var logger = loggers.CreateLogger(typeof(SearchEndpoints));
-	if (Correlate(context) is not { } correlationId)
-	  return Error(StatusCodes.Status400BadRequest, "INVALID_QUERY", false, Guid.NewGuid());
-	try
-	{
-	  if (await ReadBodyAsync(context, ct) is not { } body)
-		return Error(StatusCodes.Status400BadRequest, "QUERY_TOO_LONG", false, correlationId);
-	  var result = await adapter.SearchCandidatesAsync(SearchJson.ReadCandidatesRequest(body), correlationId, ct);
-	  if (result.Error is not { } failure)
-		return Results.Text(SearchJson.Serialize(result.Value!), "application/json");
-	  logger.LogWarning("Search failed: {Kind} Status={Status} CorrelationId={CorrelationId}",
-		  failure.Kind, (int?)failure.StatusCode, correlationId);
-	  var (status, code) = Describe(failure);
-	  return Error(status, code, failure.IsRetryable, correlationId);
-	}
-	catch (SearchRequestRejectedException rejected)
-	{
-	  return Error(StatusCodes.Status400BadRequest, rejected.Code, false, correlationId);
-	}
-	catch (Exception error) when (error is DecoderFallbackException or BadHttpRequestException)
-	{
-	  return Error(StatusCodes.Status400BadRequest, "INVALID_QUERY", false, correlationId);
-	}
-	catch (Exception error) when (!ct.IsCancellationRequested)
-	{
-	  logger.LogError("Search failed unexpectedly: {Type} CorrelationId={CorrelationId}",
-		  error.GetType().Name, correlationId);
-	  return Error(StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", false, correlationId);
-	}
-  }
+  /// <summary>The one pipeline behind every query route: correlation, body bound, validation, call and errors.</summary>
+  private static void MapQuery<TRequest, TResponse>(
+	  IEndpointRouteBuilder routes, string path, string oversizedCode, Func<string, TRequest> read,
+	  Func<ISearchAclAdapter, TRequest, Guid, CancellationToken, Task<SearchResult<TResponse>>> send,
+	  Func<TResponse, string> write) =>
+	  routes.MapPost(path, async (HttpContext context, ISearchAclAdapter adapter, ILoggerFactory loggers, CancellationToken ct) =>
+	  {
+		var logger = loggers.CreateLogger(typeof(SearchEndpoints));
+		if (Correlate(context) is not { } correlationId)
+		  return Error(StatusCodes.Status400BadRequest, InvalidQuery, false, Guid.NewGuid());
+		try
+		{
+		  if (await ReadBodyAsync(context, ct) is not { } body)
+			return Error(StatusCodes.Status400BadRequest, oversizedCode, false, correlationId);
+		  var result = await send(adapter, read(body), correlationId, ct);
+		  if (result.Error is not { } failure)
+			return Results.Text(write(result.Value!), "application/json");
+		  logger.LogWarning("Search failed: {Kind} Status={Status} CorrelationId={CorrelationId}",
+			  failure.Kind, (int?)failure.StatusCode, correlationId);
+		  var (status, code) = Describe(failure);
+		  return Error(status, code, failure.IsRetryable, correlationId);
+		}
+		catch (SearchRequestRejectedException rejected)
+		{
+		  return Error(StatusCodes.Status400BadRequest, rejected.Code, false, correlationId);
+		}
+		catch (Exception error) when (error is DecoderFallbackException or BadHttpRequestException)
+		{
+		  return Error(StatusCodes.Status400BadRequest, InvalidQuery, false, correlationId);
+		}
+		catch (Exception error) when (!ct.IsCancellationRequested)
+		{
+		  logger.LogError("Search failed unexpectedly: {Type} CorrelationId={CorrelationId}",
+			  error.GetType().Name, correlationId);
+		  return Error(StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", false, correlationId);
+		}
+	  });
 
   /// <summary>Echoes the single request correlation UUID, or returns null when there is none.</summary>
   private static Guid? Correlate(HttpContext context)

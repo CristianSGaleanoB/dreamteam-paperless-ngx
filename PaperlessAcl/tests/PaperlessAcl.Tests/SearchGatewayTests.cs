@@ -25,7 +25,7 @@ using PaperlessAcl.Service.Endpoints;
 
 namespace PaperlessAcl.Tests;
 
-public sealed class SearchGatewayTests
+public sealed partial class SearchGatewayTests
 {
   private const string Path = "/api/v1/search/candidates";
   private const string Authority = "https://keycloak.invalid/realms/ocr-svc6";
@@ -103,11 +103,15 @@ public sealed class SearchGatewayTests
 	app.MapSearchGateway(enabled);
 	var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
 	if (!enabled) { Assert.Empty(routes); return; }
-	var route = Assert.IsType<RouteEndpoint>(Assert.Single(routes));
-	Assert.Equal(Path, route.RoutePattern.RawText);
-	Assert.Equal(["POST"], route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
-	Assert.Equal(SearchConnectorAuthentication.Policy, Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
-	Assert.Null(route.Metadata.GetMetadata<IAllowAnonymous>());
+	var mapped = routes.Cast<RouteEndpoint>().ToArray();
+	Assert.Equal(new[] { Path, HighlightsPath, SuggestionsPath, SupportPath }.Order(),
+		mapped.Select(route => route.RoutePattern.RawText).Order());
+	Assert.All(mapped, route =>
+	{
+	  Assert.Equal(["POST"], route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
+	  Assert.Equal(SearchConnectorAuthentication.Policy, Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+	  Assert.Null(route.Metadata.GetMetadata<IAllowAnonymous>());
+	});
   }
 
   [Fact]
@@ -434,9 +438,9 @@ public sealed class SearchGatewayTests
 		});
 
 	public async Task<HttpResponseMessage> Post(string body, string? bearer = "valid",
-		string[]? correlation = null, bool chunked = false)
+		string[]? correlation = null, bool chunked = false, string path = Path)
 	{
-	  using var request = new HttpRequestMessage(HttpMethod.Post, Path)
+	  using var request = new HttpRequestMessage(HttpMethod.Post, path)
 	  {
 		Content = new StringContent(body, Encoding.UTF8, "application/json")
 	  };
