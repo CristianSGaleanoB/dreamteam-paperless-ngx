@@ -17,23 +17,8 @@ internal static partial class SearchJson
         if (request.Sort is { } sort)
         {
             writer.WriteStartObject("sort");
-            writer.WriteString("field", sort.Field switch
-            {
-                SearchSortField.Relevance => "RELEVANCE",
-                SearchSortField.Created => "CREATED",
-                SearchSortField.Added => "ADDED",
-                SearchSortField.Modified => "MODIFIED",
-                SearchSortField.ArchiveSerialNumber => "ARCHIVE_SERIAL_NUMBER",
-                SearchSortField.PageCount => "PAGE_COUNT",
-                SearchSortField.NumNotes => "NUM_NOTES",
-                _ => throw new ArgumentOutOfRangeException(nameof(request))
-            });
-            writer.WriteString("direction", sort.Direction switch
-            {
-                SearchSortDirection.Asc => "ASC",
-                SearchSortDirection.Desc => "DESC",
-                _ => throw new ArgumentOutOfRangeException(nameof(request))
-            });
+            writer.WriteString("field", SortField(sort.Field));
+            writer.WriteString("direction", SortDirection(sort.Direction));
             writer.WriteEndObject();
         }
     });
@@ -68,6 +53,25 @@ internal static partial class SearchJson
         SearchMode.Text => "TEXT", SearchMode.Title => "TITLE",
         SearchMode.Advanced => "ADVANCED", SearchMode.MoreLike => "MORE_LIKE",
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
+
+    private static string SortField(SearchSortField field) => field switch
+    {
+        SearchSortField.Relevance => "RELEVANCE",
+        SearchSortField.Created => "CREATED",
+        SearchSortField.Added => "ADDED",
+        SearchSortField.Modified => "MODIFIED",
+        SearchSortField.ArchiveSerialNumber => "ARCHIVE_SERIAL_NUMBER",
+        SearchSortField.PageCount => "PAGE_COUNT",
+        SearchSortField.NumNotes => "NUM_NOTES",
+        _ => throw new ArgumentOutOfRangeException(nameof(field))
+    };
+
+    private static string SortDirection(SearchSortDirection direction) => direction switch
+    {
+        SearchSortDirection.Asc => "ASC",
+        SearchSortDirection.Desc => "DESC",
+        _ => throw new ArgumentOutOfRangeException(nameof(direction))
     };
 
     private static void Optional(Utf8JsonWriter writer, string name, string? value)

@@ -6,7 +6,8 @@ The adapter can optionally request a client-credentials token for each Search re
 Enable `Acl:Search:Authentication:Enabled` and configure `TokenEndpoint`, `ClientId`,
 `ClientSecret`, and `Scope` under that section. Both the token endpoint and Search URL
 must use HTTPS. Supply the secret through private configuration; do not commit it.
-This does not register the adapter in the ACL host or provision a Keycloak identity.
+This does not provision a Keycloak identity. The ACL host registers the adapter only
+through the [candidate route](#acl-host-candidate-route).
 
 The ACL host also provides a separate, default-off inbound authentication policy.
 `Acl:SearchInbound:Enabled` enables it with `Authority`, `Audience`, `ClientId`,
@@ -14,10 +15,73 @@ The ACL host also provides a separate, default-off inbound authentication policy
 `RefreshIntervalSeconds`, and `AutomaticRefreshIntervalSeconds`. The current
 policy accepts the Search-specific values `paperless-search-acl`,
 `paperless-django-search`, and `search.request`, respectively, for audience,
-client, and scope. The issuer must use HTTPS. This policy is not a Search route:
-US-038 must apply it to the protected endpoints and configure an approved IAM
-client before enabling delegation. OCR and Search service tokens are not
+client, and scope. The issuer must use HTTPS. Enabling the policy alone adds no
+route; the candidate route below applies it, and an approved IAM client must be
+configured before enabling delegation. OCR and Search service tokens are not
 interchangeable. The policy does not authorize access to individual documents.
+
+## ACL host candidate route
+
+`POST /api/v1/search/candidates` on `PaperlessAcl.Service` takes and returns the
+same JSON as the Search candidate contract. It is off by default and
+`Acl:Search:Enabled=true` is the only switch that adds it. The route always requires
+the `SearchInbound` policy. Startup fails when the switch is on and inbound
+authentication is disabled or invalid, outbound authentication is disabled, or any
+outbound setting is invalid.
+
+Configuration keys (environment variables use `__` instead of `:`):
+
+| Key | Value |
+| --- | --- |
+| `Acl:Search:Enabled` | `true` adds the route; default `false` |
+| `Acl:Search:BaseUrl` | Search Service origin, HTTPS |
+| `Acl:Search:RequestTimeout` | Optional TimeSpan, default `00:00:30`; covers token request and Search call |
+| `Acl:Search:MaxResponseBytes` | Optional, default `4194304` |
+| `Acl:Search:Authentication:Enabled` | Must be `true` |
+| `Acl:Search:Authentication:TokenEndpoint` | HTTPS token endpoint |
+| `Acl:Search:Authentication:ClientId` | ACL identity, for example `paperless-acl-search` |
+| `Acl:Search:Authentication:ClientSecret` | Private; never commit it |
+| `Acl:Search:Authentication:Scope` | One scope, for example `search.query` |
+| `Acl:SearchInbound:Enabled` | Must be `true` |
+| `Acl:SearchInbound:Authority` | HTTPS issuer |
+| `Acl:SearchInbound:Audience` | `paperless-search-acl` |
+| `Acl:SearchInbound:ClientId` | `paperless-django-search` |
+| `Acl:SearchInbound:DispatchScope` | `search.request` |
+| `Acl:SearchInbound:ClockSkewSeconds` | 0 to 300 |
+| `Acl:SearchInbound:MetadataTimeoutSeconds` | 1 to 30 |
+| `Acl:SearchInbound:RefreshIntervalSeconds` | 1 to 3600 |
+| `Acl:SearchInbound:AutomaticRefreshIntervalSeconds` | 300 to 86400 |
+
+A host that only serves search can set `Acl:Historical:Enabled=false` to leave out the
+OCR adapters. The process must trust the certificate authority of both HTTPS
+endpoints. The route does not enforce HTTPS on inbound requests; the deployment must
+protect the bearer token in transit.
+
+Each request needs `Authorization: Bearer` and exactly one `X-Correlation-Id` UUID in
+`8-4-4-4-12` form. The UUID is echoed in the response header and sent to Search.
+Request bodies are limited to 128 KiB and validated against the contract before any
+call to Search.
+
+Errors use `{code, message, retryable, correlationId}` with fixed messages. No remote
+text or exception detail is returned, and a failure is never an empty success.
+
+| Status | `code` | Cause |
+| --- | --- | --- |
+| 400 | `INVALID_MODE` | Missing or unknown mode |
+| 400 | `QUERY_TOO_LONG` | Query over 4096 code points or body over 128 KiB |
+| 400 | `INVALID_QUERY` | Any other contract violation, or a bad correlation header |
+| 400 | Code returned by Search | Search rejected the query or cursor |
+| 401 | `UNAUTHENTICATED_SERVICE` | Missing or invalid caller token |
+| 403 | `FORBIDDEN_SERVICE` | Valid token without the approved client or scope |
+| 410 | `CURSOR_EXPIRED` | Search expired the cursor |
+| 429 | `OVERLOADED` | Search is overloaded |
+| 500 | `INTERNAL_ERROR` | Search server error, unexpected status, invalid or oversized response, or ACL fault |
+| 503 | `SERVICE_UNAVAILABLE` | Search or token endpoint unreachable or refused the ACL identity |
+| 504 | `TIMEOUT` | Search reported a timeout or the ACL deadline expired |
+
+`retryable` is `true` only for a 429, 503 or 504 that Search itself marked retryable
+with a matching correlation ID. A missing or invalid correlation header gets a new
+UUID in the error body and no response header.
 
 To exercise both authentication boundaries against a real Keycloak and Search
 Service, run `SearchKeycloakIntegrationTests` with these environment variables:
@@ -45,7 +109,7 @@ details out of domain models.
 The authoritative US-024 query contract is
 `search-service/docs/interfaces/search/search-api.v1.yaml` (merged into Search
 `sprint-1` at `101788f`). The source remains a review draft, not operational
-approval. No operational DI registration, endpoint, indexing,
+approval. The ACL host exposes only candidate search, default off. No indexing,
 Django integration or OCR behavior is introduced here.
 
 ## Query operations
@@ -87,7 +151,8 @@ constructing domain records. Domain models carry no JSON attributes. Request
 serialization uses `Utf8JsonWriter` with explicit camelCase names and enum values;
 response mapping uses `JsonDocument` with per-object allowlists and required-field
 checks. No duplicate transport DTO hierarchy is needed. `InternalsVisibleTo` exposes
-the mapper only to the existing test assembly.
+the mapper to the test assembly and to the ACL host, which uses `ReadCandidatesRequest`
+and the response `Serialize` overload for the inbound side of the candidate route.
 
 `Serialize` overloads cover the four request types. `ReadCandidates`,
 `ReadSuggestions`, `ReadSupport` and `ReadHighlights` return fully validated response
@@ -157,7 +222,7 @@ reader strictly validates HTTP 200 payloads. Every other status, including 204,
 fails. Requests and responses are disposed; the injected client is not. Returned
 suggestions retain order, session/term tokens, expiration and pagination. Supporting
 roots retain IDs and ordering; highlight fields preserve absent versus empty text.
-No service registration or operational endpoint is introduced.
+Only candidate search has a host route; the other operations have none.
 
 ## Result model and compatibility
 
@@ -266,8 +331,7 @@ var adapter = new SearchHttpAdapter(client, new SearchHttpOptions(
 
 ## Configuration and operational limitations
 
-There is no production service startup registration, service authentication,
-operational endpoint, retry policy or circuit breaker. The caller controls configuration and handler settings. Error-code/status restrictions follow the
+There is no retry policy or circuit breaker. The caller controls configuration and handler settings. Error-code/status restrictions follow the
 current draft, so future contract changes require coordinated mapping updates.
 Remote 500 retry hints are deliberately not honored; unexpected statuses and header
 correlation discrepancies require deployment policy decisions before cutover.
@@ -292,10 +356,11 @@ The extension is in the Search assembly and uses the shared ASP.NET Core framewo
 for Microsoft.Extensions.Http and configuration; no custom factory is introduced.
 HttpClientFactory creates transient typed adapters and manages handler lifetimes. It
 sets BaseAddress and disables HttpClient's timeout; the adapter applies its own deadline.
-No credentials or authentication are configured by this method. A base URL does not
-authorize traffic: current service startup never calls this method and cannot activate
-Search merely from configuration. Authentication and integration approval are required
-before an application invokes it for operational traffic.
+The method adds client-credentials authentication only when
+`Acl:Search:Authentication:Enabled` is true. A base URL does not authorize traffic:
+the ACL host calls this method only when `Acl:Search:Enabled` is true and requires
+authentication in that case. Integration approval is still required for operational
+traffic.
 
 ## Security and authorization boundary
 
@@ -303,23 +368,24 @@ All responses remain untrusted candidates, not authorized user results. Paperles
 owns current user permissions, MORE_LIKE seed authorization and public autocomplete
 visibility and term-freshness checks. Supporting documents and highlights do not
 establish permission to disclose their content. This adapter does not query Django,
-filter/materialize documents or apply final authorization. Search remains unregistered
-for operational traffic pending an approved authenticated service integration.
+filter/materialize documents or apply final authorization. The candidate route stays
+off until an approved authenticated service integration enables it.
 
 ## Testing
 
 Run focused tests from the workspace root:
 
 ```sh
-dotnet test paperless-ngx/PaperlessAcl/tests/PaperlessAcl.Tests/PaperlessAcl.Tests.csproj --filter 'FullyQualifiedName~SearchConfigurationTests|FullyQualifiedName~SearchResilienceTests|FullyQualifiedName~SearchAuxiliaryHttpTests|FullyQualifiedName~SearchHttpAdapterTests|FullyQualifiedName~SearchJsonTests|FullyQualifiedName~SearchModelsTests|FullyQualifiedName~SearchAclStubTests'
+dotnet test paperless-ngx/PaperlessAcl/tests/PaperlessAcl.Tests/PaperlessAcl.Tests.csproj --filter 'FullyQualifiedName~SearchConfigurationTests|FullyQualifiedName~SearchResilienceTests|FullyQualifiedName~SearchAuxiliaryHttpTests|FullyQualifiedName~SearchHttpAdapterTests|FullyQualifiedName~SearchJsonTests|FullyQualifiedName~SearchModelsTests|FullyQualifiedName~SearchAclStubTests|FullyQualifiedName~SearchGatewayTests'
 ```
 
 Run the same command without `--filter` for the existing ACL test suite.
 
 HTTP tests use controlled HttpMessageHandler implementations, with no live Search,
 Django or search-engine dependency. They cover canonical requests, mapping, empty
-results, correlation, transport failures and cancellation. Existing composition tests
-check that Search is not registered and has no operational endpoint. Model and JSON
+results, correlation, transport failures and cancellation. `SearchGatewayTests`
+covers the host route, its default-off switch, authentication and error mapping with
+synthetic signing keys and stubbed Search and token endpoints. Model and JSON
 tests cover structural validation and the representation limits described above.
 
 Resilience tests use a manually triggered TimeProvider and controlled response

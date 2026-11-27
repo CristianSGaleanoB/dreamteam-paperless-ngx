@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 var options = builder.Services.AddHistoricalOcr(builder.Configuration, builder.Environment);
 var g5Enabled = builder.Services.AddG5ConnectorAuthentication(builder.Configuration);
 var searchAuthenticationEnabled = builder.Services.AddSearchConnectorAuthentication(builder.Configuration);
+var searchGatewayEnabled = builder.Services.AddSearchGateway(builder.Configuration, searchAuthenticationEnabled);
 if (g5Enabled) builder.Services.AddG5Runtime(builder.Configuration);
 var comparisonEnabled = builder.Services.AddG5Comparison(builder.Configuration, g5Enabled);
 var reprocessEnabled = builder.Services.AddG5Reprocess(builder.Configuration, g5Enabled);
@@ -29,6 +30,7 @@ app.MapG5Connector(g5Enabled);
 app.MapG5Comparison(comparisonEnabled);
 app.MapG5Reprocess(reprocessEnabled);
 app.MapG4Intake(intakeEnabled);
+app.MapSearchGateway(searchGatewayEnabled);
 
 if (options is not null)
     app.Logger.LogInformation(
