@@ -8,6 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 var options = builder.Services.AddHistoricalOcr(builder.Configuration, builder.Environment);
 var g5Enabled = builder.Services.AddG5ConnectorAuthentication(builder.Configuration);
+var searchAuthenticationEnabled = builder.Services.AddSearchConnectorAuthentication(builder.Configuration);
 if (g5Enabled) builder.Services.AddG5Runtime(builder.Configuration);
 var comparisonEnabled = builder.Services.AddG5Comparison(builder.Configuration, g5Enabled);
 var reprocessEnabled = builder.Services.AddG5Reprocess(builder.Configuration, g5Enabled);
@@ -18,6 +19,9 @@ app.Services.GetService<IStartupValidator>()?.Validate();
 if (g5Enabled)
 {
     _ = app.Services.GetRequiredService<PaperlessAcl.Ocr.Infrastructure.G5.G5Connector>();
+}
+if (g5Enabled || searchAuthenticationEnabled)
+{
     app.UseAuthentication();
     app.UseAuthorization();
 }

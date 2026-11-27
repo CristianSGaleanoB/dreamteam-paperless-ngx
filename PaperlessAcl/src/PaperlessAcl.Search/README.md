@@ -2,6 +2,38 @@
 
 ## Purpose and architecture
 
+The adapter can optionally request a client-credentials token for each Search request.
+Enable `Acl:Search:Authentication:Enabled` and configure `TokenEndpoint`, `ClientId`,
+`ClientSecret`, and `Scope` under that section. Both the token endpoint and Search URL
+must use HTTPS. Supply the secret through private configuration; do not commit it.
+This does not register the adapter in the ACL host or provision a Keycloak identity.
+
+The ACL host also provides a separate, default-off inbound authentication policy.
+`Acl:SearchInbound:Enabled` enables it with `Authority`, `Audience`, `ClientId`,
+`DispatchScope`, `ClockSkewSeconds`, `MetadataTimeoutSeconds`,
+`RefreshIntervalSeconds`, and `AutomaticRefreshIntervalSeconds`. The current
+policy accepts the Search-specific values `paperless-search-acl`,
+`paperless-django-search`, and `search.request`, respectively, for audience,
+client, and scope. The issuer must use HTTPS. This policy is not a Search route:
+US-038 must apply it to the protected endpoints and configure an approved IAM
+client before enabling delegation. OCR and Search service tokens are not
+interchangeable. The policy does not authorize access to individual documents.
+
+To exercise both authentication boundaries against a real Keycloak and Search
+Service, run `SearchKeycloakIntegrationTests` with these environment variables:
+`US049_AUTHORITY`, `US049_SEARCH_URL`, `US049_DJANGO_SECRET_FILE`,
+`US049_ACL_SECRET_FILE`, and `US049_OCR_SECRET_FILE`. The test process must trust
+the Keycloak CA and resolve the issuer hostname. Secret variables contain file
+paths, not credentials. The test creates a protected in-process ACL probe; it does
+not enable a production Search route. The Search URL must point to a separately
+configured test instance whose candidate endpoint uses the Search authentication
+policy. The test is skipped when `US049_AUTHORITY` is not set.
+
+```sh
+dotnet test PaperlessAcl/tests/PaperlessAcl.Tests/PaperlessAcl.Tests.csproj \
+  --filter FullyQualifiedName~SearchKeycloakIntegrationTests
+```
+
 The Search ACL adapts canonical query JSON and HTTP responses into domain-facing
 models. `SearchHttpAdapter` implements `ISearchAclAdapter`; a single private send
 method owns shared HTTP behavior and each operation supplies its canonical path,
@@ -13,20 +45,20 @@ details out of domain models.
 The authoritative US-024 query contract is
 `search-service/docs/interfaces/search/search-api.v1.yaml` (merged into Search
 `sprint-1` at `101788f`). The source remains a review draft, not operational
-approval. No operational DI registration, endpoint, authentication, indexing,
+approval. No operational DI registration, endpoint, indexing,
 Django integration or OCR behavior is introduced here.
 
 ## Query operations
 
-| US-024 schema / operation | ACL model / method |
-| --- | --- |
-| TEXT, TITLE, ADVANCED, MORE_LIKE candidates | `SearchCandidatesRequest`, `SearchMode`, `SearchCandidatesAsync` |
-| Sort | `SearchSort`, `SearchSortField`, `SearchSortDirection` |
-| CandidateHit / CandidateCount | `CandidateHit`, `CandidateCount`, `CandidateCountRelation` |
-| SearchCandidatesResponse | `SearchCandidatesResponse` |
-| SuggestTermsRequest / Response / TermSuggestion | Same-named models, `SuggestTermsAsync` |
-| SuggestionSupportRequest / Response | Same-named models, `GetSuggestionSupportAsync` |
-| GetHighlightsRequest / Response / HighlightHit / HighlightFields | Same-named models, `GetHighlightsAsync` |
+| US-024 schema / operation                                        | ACL model / method                                               |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| TEXT, TITLE, ADVANCED, MORE_LIKE candidates                      | `SearchCandidatesRequest`, `SearchMode`, `SearchCandidatesAsync` |
+| Sort                                                             | `SearchSort`, `SearchSortField`, `SearchSortDirection`           |
+| CandidateHit / CandidateCount                                    | `CandidateHit`, `CandidateCount`, `CandidateCountRelation`       |
+| SearchCandidatesResponse                                         | `SearchCandidatesResponse`                                       |
+| SuggestTermsRequest / Response / TermSuggestion                  | Same-named models, `SuggestTermsAsync`                           |
+| SuggestionSupportRequest / Response                              | Same-named models, `GetSuggestionSupportAsync`                   |
+| GetHighlightsRequest / Response / HighlightHit / HighlightFields | Same-named models, `GetHighlightsAsync`                          |
 
 IDs and counts use `long`. Candidate rank also uses `long` to avoid an artificial
 32-bit traversal limit (the schema does not specify an integer format for rank).
@@ -113,12 +145,12 @@ error, not a new US-024 service error code. Pre-canceled calls return canceled t
 All query operations send POST to canonical absolute paths, using the origin even
 if BaseAddress contains a path prefix:
 
-| Method | Path | Response reader |
-| --- | --- | --- |
-| SearchCandidatesAsync | /api/v1/search/candidates | ReadCandidates |
-| SuggestTermsAsync | /api/v1/search/suggestions | ReadSuggestions |
-| GetSuggestionSupportAsync | /api/v1/search/suggestions/supporting-documents | ReadSupport |
-| GetHighlightsAsync | /api/v1/search/highlights | ReadHighlights |
+| Method                    | Path                                            | Response reader |
+| ------------------------- | ----------------------------------------------- | --------------- |
+| SearchCandidatesAsync     | /api/v1/search/candidates                       | ReadCandidates  |
+| SuggestTermsAsync         | /api/v1/search/suggestions                      | ReadSuggestions |
+| GetSuggestionSupportAsync | /api/v1/search/suggestions/supporting-documents | ReadSupport     |
+| GetHighlightsAsync        | /api/v1/search/highlights                       | ReadHighlights  |
 
 `SearchJson.Serialize` builds application/json UTF-8 bodies. The corresponding
 reader strictly validates HTTP 200 payloads. Every other status, including 204,
@@ -147,23 +179,23 @@ unknown codes and incompatible status/code combinations are rejected. Message an
 details are validated then discarded. No remote text, query, token, content, reason
 phrase or exception message is exposed or logged.
 
-| HTTP / condition | Canonical code | SearchErrorKind |
-| --- | --- | --- |
-| 400 | INVALID_MODE, INVALID_QUERY, QUERY_TOO_LONG, INVALID_DATE, INVALID_NUMBER, INVALID_CURSOR | InvalidRequest |
-| 401 | UNAUTHENTICATED_SERVICE | ServiceUnauthenticated |
-| 403 | FORBIDDEN_SERVICE | ServiceForbidden |
-| 410 | CURSOR_EXPIRED | CursorExpired |
-| 429 | OVERLOADED | Overloaded |
-| 500 | INTERNAL_ERROR | ServerFailure |
-| 503 | SERVICE_UNAVAILABLE | Unavailable |
-| 504 | TIMEOUT | RemoteTimeout |
-| Other non-200 status | None | UnexpectedStatus |
-| Invalid HTTP 200 JSON/schema/UTF-8 | None | InvalidResponse |
-| Invalid canonical error body or status/code combination | None | InvalidErrorResponse |
-| HTTP or I/O exception | None | TransportFailure |
-| Adapter deadline reached | None | LocalTimeout |
-| Non-caller cancellation not caused by the deadline | None | RequestInterrupted |
-| Response exceeds configured bytes | None | ResponseTooLarge |
+| HTTP / condition                                        | Canonical code                                                                            | SearchErrorKind        |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------- |
+| 400                                                     | INVALID_MODE, INVALID_QUERY, QUERY_TOO_LONG, INVALID_DATE, INVALID_NUMBER, INVALID_CURSOR | InvalidRequest         |
+| 401                                                     | UNAUTHENTICATED_SERVICE                                                                   | ServiceUnauthenticated |
+| 403                                                     | FORBIDDEN_SERVICE                                                                         | ServiceForbidden       |
+| 410                                                     | CURSOR_EXPIRED                                                                            | CursorExpired          |
+| 429                                                     | OVERLOADED                                                                                | Overloaded             |
+| 500                                                     | INTERNAL_ERROR                                                                            | ServerFailure          |
+| 503                                                     | SERVICE_UNAVAILABLE                                                                       | Unavailable            |
+| 504                                                     | TIMEOUT                                                                                   | RemoteTimeout          |
+| Other non-200 status                                    | None                                                                                      | UnexpectedStatus       |
+| Invalid HTTP 200 JSON/schema/UTF-8                      | None                                                                                      | InvalidResponse        |
+| Invalid canonical error body or status/code combination | None                                                                                      | InvalidErrorResponse   |
+| HTTP or I/O exception                                   | None                                                                                      | TransportFailure       |
+| Adapter deadline reached                                | None                                                                                      | LocalTimeout           |
+| Non-caller cancellation not caused by the deadline      | None                                                                                      | RequestInterrupted     |
+| Response exceeds configured bytes                       | None                                                                                      | ResponseTooLarge       |
 
 Allowed 400 codes are operation-specific: suggestions and support accept only
 INVALID_QUERY/INVALID_CURSOR; highlights accepts the text-query validation codes but
