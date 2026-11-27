@@ -32,6 +32,7 @@ from django.db import IntegrityError
 from django.db import connections
 from django.db import transaction
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from documents.ocr_coordination import CoordinationConflict
 from documents.ocr_delivery import DeliveryConflict
@@ -771,6 +772,51 @@ class OcrConnectorHttpClient:
             raise ValueError("CONNECTOR_RESPONSE_SIZE")
         self.maximum_response_bytes = maximum_response_bytes
         self.timeout = timeout
+
+    @sensitive_variables()
+    def configuration_call(self, endpoint, payload=None, *, policy=False):
+        correlation = str(uuid4())
+        with Path(self.secret_file).open() as secret:
+            form = urlencode(
+                {
+                    "grant_type": "client_credentials",
+                    "client_id": "paperless-django-ocr",
+                    "client_secret": secret.read().strip(),
+                    "scope": "ocr.dispatch" if policy else "ocr.config.manage",
+                },
+            ).encode()
+        token_request = Request(
+            self.authority + "/protocol/openid-connect/token",
+            data=form,
+            headers={"X-Correlation-ID": correlation},
+        )
+        try:
+            with self.opener.open(token_request, timeout=self.timeout) as response:
+                token_body = response.read(65537)
+                if len(token_body) > 65536:
+                    raise ValueError("CONNECTOR_RESPONSE_SIZE")
+                token = json.loads(token_body)["access_token"]
+        except HTTPError as error:
+            error.close()
+            raise OcrConnectorHttpError(
+                503,
+                "OCR_CONFIGURATION_AUTHENTICATION",
+            ) from None
+        request = Request(
+            endpoint,
+            data=_json(payload).encode() if payload is not None else None,
+            method="PUT" if payload is not None else "GET",
+            headers={
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json",
+                "X-Correlation-ID": correlation,
+            },
+        )
+        with self.opener.open(request, timeout=self.timeout) as response:
+            raw = response.read(self.maximum_response_bytes + 1)
+            if len(raw) > self.maximum_response_bytes:
+                raise ValueError("CONNECTOR_RESPONSE_SIZE")
+            return json.loads(raw)
 
     def check_available(self):
         """Probe only ACL liveness before registration and classify conclusive availability failures.

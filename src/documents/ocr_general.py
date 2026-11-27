@@ -225,10 +225,18 @@ def effective_cloud_engine(*, remote_ocr=False):
     Args:
         remote_ocr: Existing workflow/reprocess explicit cloud-engine request; independent of destination selection.
     """
+    from documents.ocr_azure_configuration import (
+        enabled as runtime_configuration_enabled,
+    )
     from paperless.config import RemoteOCRConfig
+    from paperless.models import ApplicationConfiguration
     from paperless.models import RemoteOCREngine
 
     config = RemoteOCRConfig()
+    if runtime_configuration_enabled():
+        application = ApplicationConfiguration.objects.first()
+        if application and application.remote_ocr_service_configuration:
+            config.remote_ocr_engine = application.remote_ocr_engine
     if not (remote_ocr or config.remote_ocr_by_default):
         return None
     engine = config.remote_ocr_engine
@@ -295,6 +303,14 @@ def options_snapshot(
             or ("always" if archive_intent else "never"),
         }
         cloud_pin = getattr(settings, "OCR_SERVICE_CLOUD_POLICY_DIGEST", "")
+        if engine:
+            from documents.ocr_azure_configuration import accepted_policy
+            from documents.ocr_azure_configuration import (
+                enabled as runtime_configuration_enabled,
+            )
+
+            if runtime_configuration_enabled():
+                cloud_pin = accepted_policy()
         if engine:
             if (
                 not isinstance(cloud_pin, str)

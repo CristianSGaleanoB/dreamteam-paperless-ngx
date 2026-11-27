@@ -30,7 +30,7 @@ VECTORS = CATALOG / "vectors"
 
 # SHA-256 of ocr-service/contracts/manifest.sha256 (CanonicalCatalog.PinnedManifestSha256).
 SERVICE_PINNED_MANIFEST_SHA256 = (
-    "7d3cf2770f8a5529e1d46ae9f006a27f9606ae9859907d85c805a93ac1a3e208"
+    "374a2048e143ed6e6aaf6a2c80d37706739eb425e973fe238f9992844f0bf8d2"
 )
 
 
