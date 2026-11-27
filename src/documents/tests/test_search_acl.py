@@ -783,6 +783,7 @@ class TestHighlights:
         response = admin_client.get("/api/documents/", {"text": "invoice"})
 
         assert response.status_code == status.HTTP_200_OK
+        assert hit_of(response)["highlights"]
 
     @pytest.mark.parametrize(
         ("param", "mode"),

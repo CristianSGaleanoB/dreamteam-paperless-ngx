@@ -10,8 +10,10 @@ Es solo para desarrollo local; no lo uses en un servidor.
 - Windows: usa **Git Bash** (en PowerShell, `bash` puede abrir WSL).
 - Tres carpetas hermanas: `paperless-ngx`, `search-service` y `ocr-service`
   (la ACL necesita un archivo de este último para compilar).
-- `paperless-ngx` y `search-service` en la rama
-  `feature/us038-search-integration`.
+- `paperless-ngx` en la rama `feature/us038-search-integration` y
+  `search-service` en `feature/us036-search-results-enhancement`.
+- Si ya tenías el stack de una versión anterior, ejecuta `bash stack.sh down`
+  antes de `up`: el autocompletado necesita un índice creado por esta versión.
 - La primera vez necesita internet y descarga unos 8 GB de imágenes.
 - Unos 4 GB de RAM libres para Docker.
 
@@ -42,23 +44,39 @@ Para quitar un documento del índice de Search sin borrarlo de Paperless:
 
 ## Qué funciona
 
-- Búsqueda por texto, por título y avanzada (`query`) a través del Search Service.
-- Paperless aplica los permisos: en la lista y en la selección masiva cada
-  usuario ve solo lo suyo.
+Todo pasa por el Search Service, y Paperless aplica los permisos actuales sobre
+lo que recibe:
+
+- Búsqueda por texto, por título y avanzada (`query`).
+- Resaltados (highlights) en la búsqueda por texto y avanzada. La búsqueda por
+  título no resalta el contenido.
+- Búsqueda global.
+- Autocompletado: solo sugiere términos de documentos que el usuario puede ver.
+- Documentos similares (`more_like_id`). Con un documento de partida que el
+  usuario no puede ver responde **403**.
+- Selección masiva sobre cualquiera de esas búsquedas, `more_like_id` incluido.
+- Cada usuario ve solo lo suyo y lo compartido con él. Quitar el permiso quita
+  los resultados al instante, sin volver a publicar.
 - Fechas relativas, por ejemplo `created:today`.
 - Un evento de borrado quita el resultado.
-- Si Search Service está caído, la búsqueda responde **503**, nunca una lista
-  vacía con 200.
+- Si Search Service está caído, todo lo anterior responde **503**, nunca un
+  resultado vacío con 200.
 
 ## Qué no funciona todavía
 
 - **No hay publicador automático** (US-047). `seed` es un sustituto manual solo
   para desarrollo: si cambias un documento, vuelve a ejecutarlo. No maneja
   versiones de documentos.
-- El autocompletado, la búsqueda global y la similitud con IA siguen en el índice
-  local de Paperless.
-- Los resaltados (highlights) salen del índice local.
-- "Documentos similares" (MORE_LIKE) usa el camino anterior (legacy).
+- La similitud es léxica (por palabras), no semántica. La búsqueda vectorial de
+  IA, si la configuras, no pasa por el Search Service.
+- Un índice creado por una versión anterior no sirve para autocompletar
+  (responde 503): hay que crearlo de nuevo y volver a publicar.
+
+## Qué no comprueba `smoke`
+
+- Un fallo solo de los resaltados: al parar Search falla antes la búsqueda.
+- Resaltados de notas, versiones de documentos, grupos de usuarios y la
+  interfaz web.
 
 ## Opciones
 
