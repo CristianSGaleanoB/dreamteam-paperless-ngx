@@ -26,6 +26,7 @@ from paperless.settings.parsers import get_float_from_env
 from paperless.settings.parsers import get_int_from_env
 from paperless.settings.parsers import get_list_from_env
 from paperless.settings.parsers import get_path_from_env
+from paperless.settings.search_acl import parse_search_acl_settings
 
 logger = logging.getLogger("paperless.settings")
 
@@ -1306,6 +1307,10 @@ def _get_search_language_setting(ocr_lang: str) -> str | None:
 CLASSIFIER_LANGUAGE: str | None = _get_classifier_language_setting(OCR_LANGUAGE)
 
 SEARCH_LANGUAGE: str | None = _get_search_language_setting(OCR_LANGUAGE)
+
+# Delegation of text, title and advanced queries to the Search ACL (Strangler
+# Fig). None keeps the legacy in-process Tantivy search.
+SEARCH_ACL = parse_search_acl_settings()
 
 ###############################################################################
 # Email Preprocessors                                                         #

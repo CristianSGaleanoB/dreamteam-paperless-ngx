@@ -2543,6 +2543,8 @@ class UnifiedSearchViewSet(DocumentViewSet):
         from documents.search import TantivyRelevanceList
         from documents.search import get_backend
         from documents.search import search_query_error_messages
+        from documents.search_acl import highlight_page
+        from documents.search_acl import search_document_ids
 
         def parse_search_params() -> SearchParams:
             """Extract query string, search mode, and ordering from request."""
@@ -2621,7 +2623,8 @@ class UnifiedSearchViewSet(DocumentViewSet):
             # "score" is not a real Tantivy sort field — it means relevance order,
             # which is Tantivy's default when no sort field is specified.
             is_score_sort = sort_field_name == "score"
-            all_ids = backend.search_ids(
+            all_ids = search_document_ids(
+                backend,
                 query_str,
                 user=user,
                 sort_field=(
@@ -2642,7 +2645,8 @@ class UnifiedSearchViewSet(DocumentViewSet):
 
             page_offset = (page_num - 1) * page_size
             page_ids = ordered_ids[page_offset : page_offset + page_size]
-            page_hits = backend.highlight_hits(
+            page_hits = highlight_page(
+                backend,
                 query_str,
                 page_ids,
                 search_mode=search_mode,
@@ -2875,6 +2879,7 @@ class DocumentSelectionMixin:
         from documents.search import SearchQueryError
         from documents.search import get_backend
         from documents.search import search_query_error_messages
+        from documents.search_acl import search_document_ids
 
         filter_name = search_filters[0]
         backend = get_backend()
@@ -2890,7 +2895,8 @@ class DocumentSelectionMixin:
                 )
             else:
                 query_str, search_mode = _get_tantivy_query_and_mode(filters)
-                search_ids = backend.search_ids(
+                search_ids = search_document_ids(
+                    backend,
                     query_str,
                     user=search_user,
                     search_mode=search_mode,

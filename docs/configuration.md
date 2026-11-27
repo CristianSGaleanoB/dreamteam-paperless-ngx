@@ -1361,6 +1361,65 @@ be used with caution!
         This limit is designed to prevent denial of service from malicious files.
         It should only be raised or disabled in certain circumstances and with great care.
 
+### Search delegation {#search-delegation}
+
+Paperless can send the text, title and advanced searches of the document list,
+and of bulk selections built from those searches, to the Search ACL instead of
+the local index. The ACL only proposes candidates: Paperless still applies its
+own permissions and filters to every one of them.
+
+Highlights keep coming from the local index, and "more like this", autocomplete,
+global search and AI similarity keep using it. There is no fallback: if the ACL
+or the identity provider fails, the search answers with HTTP 503. A query the
+user can fix, including one that matches more documents than the configured
+maximum, answers with HTTP 400.
+
+#### [`PAPERLESS_SEARCH_ACL_ENABLED=<bool>`](#PAPERLESS_SEARCH_ACL_ENABLED) {#PAPERLESS_SEARCH_ACL_ENABLED}
+
+: Enables the delegation. When enabled, the other `PAPERLESS_SEARCH_ACL_*`
+settings are validated at startup and an invalid value prevents Paperless from
+starting.
+
+    Defaults to false.
+
+#### [`PAPERLESS_SEARCH_ACL_URL=<url>`](#PAPERLESS_SEARCH_ACL_URL) {#PAPERLESS_SEARCH_ACL_URL}
+
+: Required when enabled. HTTPS base URL of the Search ACL. Paperless calls
+`<url>/api/v1/search/candidates`.
+
+#### [`PAPERLESS_SEARCH_ACL_AUTHORITY=<url>`](#PAPERLESS_SEARCH_ACL_AUTHORITY) {#PAPERLESS_SEARCH_ACL_AUTHORITY}
+
+: Required when enabled. HTTPS URL of the Keycloak realm. Paperless requests a
+client-credentials token from `<url>/protocol/openid-connect/token` as client
+`paperless-django-search` with scope `search.request`.
+
+#### [`PAPERLESS_SEARCH_ACL_SECRET_FILE=<path>`](#PAPERLESS_SEARCH_ACL_SECRET_FILE) {#PAPERLESS_SEARCH_ACL_SECRET_FILE}
+
+: Required when enabled. File holding the client secret of
+`paperless-django-search`.
+
+#### [`PAPERLESS_SEARCH_ACL_CA_FILE=<path>`](#PAPERLESS_SEARCH_ACL_CA_FILE) {#PAPERLESS_SEARCH_ACL_CA_FILE}
+
+: PEM file with the certificate authority used to verify both the ACL and the
+identity provider.
+
+    Defaults to unset (the system certificate authorities).
+
+#### [`PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS=<float>`](#PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS) {#PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS}
+
+: Network timeout of each request to the ACL or the identity provider, between
+0.1 and 30 seconds.
+
+    Defaults to 5.
+
+#### [`PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES=<int>`](#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES) {#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES}
+
+: Largest number of candidates a single search may return, between 1 and
+1000000. Candidates are counted before permissions are applied. A search that
+exceeds the maximum fails; partial results are never returned.
+
+    Defaults to 10000.
+
 ## Document Consumption {#consume_config}
 
 #### [`PAPERLESS_CONSUMER_DISABLE`](#PAPERLESS_CONSUMER_DISABLE) {#PAPERLESS_CONSUMER_DISABLE}
