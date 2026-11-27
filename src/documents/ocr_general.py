@@ -1,3 +1,12 @@
+"""Adapt resolved Django OCR settings and verify receipt-bound General results.
+
+Django chooses the destination independently of Local/Azure provider intent. The
+multiformat options wrapper snapshots the existing UI/workflow engine selection
+and pinned cloud policy; C# owns external contract translation. These helpers
+recheck receipt identity, output bytes and extraction evidence before canonical
+continuation and preserve the saved provider binding during recovery.
+"""
+
 import base64
 import copy
 import datetime
@@ -27,6 +36,7 @@ MULTIFORMAT_REPROCESS_ROUTE = "general-multiformat-reprocess-v1"
 
 
 def enabled():
+    """Require the configured service destination and a supported General profile for new work."""
     return (
         getattr(settings, "OCR_SERVICE_MICROSERVICE_CONFIGURED", False)
         and settings.OCR_SERVICE_MICROSERVICE
@@ -36,6 +46,7 @@ def enabled():
 
 
 def document_enabled():
+    """Report whether new General work uses a document-capable profile."""
     return enabled() and settings.OCR_SERVICE_PROFILE in {
         DOCUMENT_PROFILE,
         MULTIFORMAT_PROFILE,
@@ -43,6 +54,11 @@ def document_enabled():
 
 
 def input_media_types(*, profile=None):
+    """Load the declared source media set for the selected immutable profile, failing closed on invalid configuration.
+
+    Args:
+        profile: Explicit immutable source capability profile, or current new-admission profile when omitted.
+    """
     selected_profile = profile or settings.OCR_SERVICE_PROFILE
     if selected_profile not in {DOCUMENT_PROFILE, MULTIFORMAT_PROFILE}:
         return frozenset({"application/pdf"})
@@ -79,6 +95,11 @@ def input_media_types(*, profile=None):
 
 
 def is_general(attempt):
+    """Classify a saved route revision without consulting current deployment defaults.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     return attempt.route_revision in {
         REPROCESS_ROUTE,
         INTAKE_ROUTE,
@@ -90,6 +111,11 @@ def is_general(attempt):
 
 
 def is_document(attempt):
+    """Classify a retained document-capable route revision.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     return attempt.route_revision in {
         DOCUMENT_REPROCESS_ROUTE,
         DOCUMENT_INTAKE_ROUTE,
@@ -99,6 +125,12 @@ def is_document(attempt):
 
 
 def media_types_for_intent(intent, route_revision):
+    """Validate the saved options wrapper and source media against the retained route profile.
+
+    Args:
+        intent: Saved Django-owned request context, options and original input descriptor.
+        route_revision: Saved route revision identifying the accepted integration semantics.
+    """
     if route_revision not in {
         DOCUMENT_REPROCESS_ROUTE,
         DOCUMENT_INTAKE_ROUTE,
@@ -125,6 +157,11 @@ def media_types_for_intent(intent, route_revision):
 
 
 def media_types_for_attempt(attempt):
+    """Verify intent integrity before reading its saved source media capability.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     if not is_document(attempt):
         return frozenset({"application/pdf"})
     if (
@@ -139,10 +176,21 @@ def media_types_for_attempt(attempt):
 
 
 def input_media_type(attempt):
+    """Return the single bound original source media identity.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     return next(iter(media_types_for_attempt(attempt)))
 
 
 def canonical_page_count_valid(document, attempt):
+    """Check canonical MIME/page-count evidence against the retained source/extraction route.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+        attempt: Durable immutable request and publication state.
+    """
     media = input_media_type(attempt)
     if document.mime_type != media:
         return False
@@ -155,11 +203,40 @@ def canonical_page_count_valid(document, attempt):
 
 
 def read_input(path, maximum):
+    """Read at most the configured byte bound plus one and reject empty or oversized input.
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+        maximum: Finite byte or record bound enforced by this operation.
+    """
     with path.open("rb") as source:
         content = source.read(maximum + 1)
     if not 1 <= len(content) <= maximum:
         raise CoordinationConflict("OCR_INPUT_BUDGET")
     return content
+
+
+def effective_cloud_engine(*, remote_ocr=False):
+    """Resolve the existing UI/workflow remote-engine choice without changing the destination switch.
+
+    Returns the supported Azure marker only when selected; unsupported configured
+    providers raise CoordinationConflict rather than silently selecting another.
+
+    Args:
+        remote_ocr: Existing workflow/reprocess explicit cloud-engine request; independent of destination selection.
+    """
+    from paperless.config import RemoteOCRConfig
+    from paperless.models import RemoteOCREngine
+
+    config = RemoteOCRConfig()
+    if not (remote_ocr or config.remote_ocr_by_default):
+        return None
+    engine = config.remote_ocr_engine
+    if not engine and not remote_ocr:
+        return None
+    if engine != RemoteOCREngine.AZURE_AI:
+        raise CoordinationConflict("OCR_CLOUD_PROVIDER_CONFIGURATION")
+    return str(engine)
 
 
 def options_snapshot(
@@ -169,7 +246,21 @@ def options_snapshot(
     profile=None,
     file_name="document",
     archive_policy=None,
+    remote_ocr=False,
 ):
+    """Serialize resolved Django OCR options and immutable Local/Azure intent for C# mapping.
+
+    Cloud requires the supported existing engine marker and a valid pinned policy
+    digest. This helper retains values; C# validates and translates external contracts.
+
+    Args:
+        config: Resolved original Django OCR settings.
+        archive_intent: Saved requirement to produce an archive before extraction policy is evaluated.
+        profile: Explicit immutable source capability profile, or current new-admission profile when omitted.
+        file_name: Original logical basename retained for independent format preparation.
+        archive_policy: Saved document-specific archive generation policy.
+        remote_ocr: Existing workflow/reprocess explicit cloud-engine request; independent of destination selection.
+    """
     selected = profile or settings.OCR_SERVICE_PROFILE
     value = {
         "protocol": MULTIFORMAT_OPTIONS_PROTOCOL
@@ -194,6 +285,8 @@ def options_snapshot(
         "archive_intent": archive_intent,
     }
     if selected == MULTIFORMAT_PROFILE:
+        engine = effective_cloud_engine(remote_ocr=remote_ocr)
+        value["remote_ocr_engine"] = engine
         value["document_options"] = {
             "file_name": Path(file_name).name,
             "time_zone": settings.TIME_ZONE,
@@ -202,8 +295,12 @@ def options_snapshot(
             or ("always" if archive_intent else "never"),
         }
         cloud_pin = getattr(settings, "OCR_SERVICE_CLOUD_POLICY_DIGEST", "")
-        if cloud_pin:
-            if not isinstance(cloud_pin, str) or len(cloud_pin) != 64 or not set(cloud_pin) <= set("0123456789abcdef"):
+        if engine:
+            if (
+                not isinstance(cloud_pin, str)
+                or len(cloud_pin) != 64
+                or not set(cloud_pin) <= set("0123456789abcdef")
+            ):
                 raise CoordinationConflict("OCR_CLOUD_POLICY_CONFIGURATION")
             value["protocol"] = CLOUD_OPTIONS_PROTOCOL
             value["execution_policy"] = {
@@ -215,11 +312,21 @@ def options_snapshot(
 
 
 def archive_intent(attempt):
+    """Read archive intent from saved request options instead of current defaults.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     intent = json.loads(attempt.request_body)
     return json.loads(intent["snapshot"])["archive_intent"]
 
 
 def archive_required(attempt):
+    """Resolve required archive output from saved intent and checked extraction evidence.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     if not is_multiformat(attempt):
         return archive_intent(attempt)
     intent = json.loads(attempt.request_body)
@@ -228,10 +335,16 @@ def archive_required(attempt):
 
 
 def multiformat_enabled():
+    """Report whether new General requests use the independent multiformat profile."""
     return enabled() and settings.OCR_SERVICE_PROFILE == MULTIFORMAT_PROFILE
 
 
 def is_multiformat(attempt):
+    """Recognize saved multiformat Local/Azure route revisions.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     return attempt.route_revision in {
         MULTIFORMAT_INTAKE_ROUTE,
         MULTIFORMAT_REPROCESS_ROUTE,
@@ -239,6 +352,12 @@ def is_multiformat(attempt):
 
 
 def extraction_archive_required(snapshot, extraction):
+    """Apply the saved archive policy to checked source media and existing-text evidence.
+
+    Args:
+        snapshot: Saved resolved options wrapper; never recomputed during recovery.
+        extraction: Checked source/extraction evidence returned by the service.
+    """
     policy = snapshot["document_options"]["archive_policy"]
     if policy in {"required", "always"}:
         return True
@@ -256,6 +375,12 @@ def extraction_archive_required(snapshot, extraction):
 
 
 def validate_extraction(value, media):
+    """Require the exact extraction shape, bounded metadata and media-specific page/frame invariants.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+        media: Declared original source media identity.
+    """
     try:
         fields = {
             "source_media_type",
@@ -351,6 +476,12 @@ def validate_extraction(value, media):
 
 
 def multiformat_evidence(attempt, result):
+    """Bind validated extraction evidence to its digest for durable materialization.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+        result: Receipt-bound materialized output or original continuation result.
+    """
     if not is_multiformat(attempt):
         return {}
     extraction = validate_extraction(result["extraction"], input_media_type(attempt))
@@ -362,6 +493,11 @@ def multiformat_evidence(attempt, result):
 
 
 def extraction_digest(value):
+    """Hash the stable serialized extraction representation used by Django evidence.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     return hashlib.sha256(
         json.dumps(
             value,
@@ -373,6 +509,11 @@ def extraction_digest(value):
 
 
 def evidence_extraction(evidence):
+    """Return a copied extraction object only after its saved digest matches.
+
+    Args:
+        evidence: Durable receipt, input, output or continuation evidence to validate.
+    """
     if not evidence.get("multiformat"):
         return None
     value = evidence.get("extraction")
@@ -384,6 +525,11 @@ def evidence_extraction(evidence):
 
 
 def extraction_for_attempt(attempt):
+    """Read and validate extraction only from a digest-checked bound successful receipt.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     try:
         receipt = OcrDeliveryReceipt.objects.get(
             attempt=attempt,
@@ -410,6 +556,12 @@ def extraction_for_attempt(attempt):
 
 
 def resolved_archive_policy(media, config):
+    """Preserve source-text, required-conversion and configured PDF/image archive policy distinctions.
+
+    Args:
+        media: Declared original source media identity.
+        config: Resolved original Django OCR settings.
+    """
     if media in {"text/plain", "text/csv", "application/csv", "text/markdown"}:
         return "text-only"
     if media != "application/pdf" and not media.startswith("image/"):
@@ -418,6 +570,14 @@ def resolved_archive_policy(media, config):
 
 
 def select_archive_intent(parser, media, path, *, legacy):
+    """Use remote multiformat policy when selected and delegate ordinary parsers to the original archive predicate.
+
+    Args:
+        parser: Original parser or workspace facade borrowed by canonical continuation.
+        media: Declared original source media identity.
+        path: Private original, canonical or checkpoint file path.
+        legacy: Original archive-decision callable used for legacy-selected work.
+    """
     if getattr(parser, "remote_multiformat", False) is not True:
         return legacy(parser, media, path)
     from paperless.config import OcrConfig
@@ -425,7 +585,21 @@ def select_archive_intent(parser, media, path, *, legacy):
     return resolved_archive_policy(media, OcrConfig()) not in {"never", "text-only"}
 
 
-def multiformat_snapshot(media, file_name, *, profile=MULTIFORMAT_PROFILE):
+def multiformat_snapshot(
+    media,
+    file_name,
+    *,
+    profile=MULTIFORMAT_PROFILE,
+    remote_ocr=False,
+):
+    """Capture current resolved options and provider intent once for independent document processing.
+
+    Args:
+        media: Declared original source media identity.
+        file_name: Original logical basename retained for independent format preparation.
+        profile: Explicit immutable source capability profile, or current new-admission profile when omitted.
+        remote_ocr: Existing workflow/reprocess explicit cloud-engine request; independent of destination selection.
+    """
     from paperless.config import OcrConfig
 
     config = OcrConfig()
@@ -436,10 +610,16 @@ def multiformat_snapshot(media, file_name, *, profile=MULTIFORMAT_PROFILE):
         profile=profile,
         file_name=file_name,
         archive_policy=policy,
+        remote_ocr=remote_ocr,
     )
 
 
 def stored_metadata_for_document(document):
+    """Reuse checked applied extraction metadata only when current source/archive identities still match.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+    """
     from documents.ocr_coordination_models import OcrApplication
     from documents.ocr_coordination_models import OcrIntake
 
@@ -481,6 +661,11 @@ def stored_metadata_for_document(document):
 
 
 def archive_state(document):
+    """Capture current canonical archive filename, digest, size and checksum.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+    """
     present = bool(document.archive_filename)
     return {
         "filename": document.archive_filename,
@@ -491,6 +676,12 @@ def archive_state(document):
 
 
 def verify_canonical_archive(document, evidence):
+    """Verify the newly materialized archive or unchanged retained archive required by saved evidence.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+        evidence: Durable receipt, input, output or continuation evidence to validate.
+    """
     if evidence.get("archive_present", True):
         return (
             bool(document.archive_filename)
@@ -511,6 +702,16 @@ def checked_result(
     maximum_text_bytes,
     maximum_pdf_bytes,
 ):
+    """Recheck receipt, request, generation, provider policy, text and archive bytes before canonical continuation.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+        result: Receipt-bound materialized output or original continuation result.
+        input_digest: SHA-256 identity of the original staged source.
+        generation: Positive attempt generation bound to the target and saved request.
+        maximum_text_bytes: Finite UTF-8 materialized text bound.
+        maximum_pdf_bytes: Finite materialized archive bound.
+    """
     try:
         receipt = OcrDeliveryReceipt.objects.get(
             pk=result["receipt_id"],
@@ -560,7 +761,7 @@ def checked_result(
             or outcome["schema_id"] != expected_schema
             or outcome["event_version"] != expected_version
             or snapshot["protocol"] != expected_protocol
-            or cloud and outcome["snapshot"]["execution_policy"] != snapshot["execution_policy"]
+            or (cloud and outcome["snapshot"]["execution_policy"] != snapshot["execution_policy"])
             or outcome["event_type"] != "OcrCompleted"
             or result["receipt_digest"] != receipt.body_digest
             or result["input_digest"] != input_digest

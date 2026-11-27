@@ -424,6 +424,10 @@ def reprocess(
 
     Consumption workflows do not run here, so ``remote_ocr`` is how the user
     asks for the remote engine when it is not configured to handle everything.
+
+    Eligible service work saves an authoritative application before the original
+    task is queued. General admission is evaluated per document; the retained
+    application carries provider/options identity into the same original task.
     """
     from documents.ocr_general import enabled as general_ocr_enabled
     from documents.ocr_reprocess_connector import admit_reprocess

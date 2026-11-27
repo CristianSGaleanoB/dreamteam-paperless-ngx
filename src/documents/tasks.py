@@ -203,6 +203,19 @@ def consume_file(
     | ConsumeFileDuplicateResult
     | None
 ):
+    """Run the original ingest plugins under the intake coordination decorator.
+
+    Workflows resolve metadata before ConsumerPlugin selects its parser. For a
+    retained remote intake, the parser seam supplies receipt-bound output; this
+    task still owns the original canonical continuation and progress reporting.
+
+    Args:
+        input_doc: Original consumable source and ingress identity.
+        overrides: Original metadata/workflow overrides, including owner.
+
+    Returns:
+        The original success, stopped or duplicate result, or None.
+    """
     token = consume_task_id.set((self.request.id or "")[:8])
     try:
         # Default no overrides
@@ -370,6 +383,12 @@ def update_document_content_maybe_archive_file(
 
     Remote OCR is used only when the engine is configured to handle everything
     or if explicitly asked for via ``remote_ocr``.
+
+    A supplied ``ocr_application_id`` binds this original continuation to an
+    already admitted service result. ``reprocess_task`` claims current ownership
+    and ``parser_for_reprocess`` supplies checked output; no legacy OCR runs for
+    that materialized result. Canonical writes, file moves, indexing and caches
+    remain here, with completion evidence recorded only after those steps.
     """
     document = Document.objects.get(id=document_id)
 

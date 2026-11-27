@@ -84,12 +84,21 @@ class TrustError(Exception):
     """Stable, safe failure code. Never carries key material, paths or event content."""
 
     def __init__(self, code: str):
+        """Retain only the stable detached-origin rejection code.
+
+        Args:
+            code: Stable safe failure classification or observed redirect status.
+        """
         super().__init__(code)
         self.code = code
 
 
 def _unique(pairs):
-    """Rejects duplicate keys, which parsers resolve differently (the .NET side rejects too)."""
+    """Rejects duplicate keys, which parsers resolve differently (the .NET side rejects too).
+
+    Args:
+        pairs: Raw JSON object name/value pairs checked before building a dictionary.
+    """
     result = {}
     for name, value in pairs:
         if name in result:
@@ -99,32 +108,64 @@ def _unique(pairs):
 
 
 def _loads(raw):
+    """Parse duplicate-free JSON through the shared trust object hook.
+
+    Args:
+        raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+    """
     return json.loads(raw, object_pairs_hook=_unique)
 
 
 def _stamp(value: datetime) -> str:
+    """Require an aware timestamp and format whole-second UTC protected-header time.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if value.tzinfo is None:
         raise ValueError("timestamps must be timezone-aware")
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _parse_stamp(value, code: str) -> datetime:
+    """Parse the exact UTC trust timestamp syntax or raise the supplied safe rejection.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+        code: Stable safe failure classification or observed redirect status.
+    """
     if not isinstance(value, str) or not _STAMP.match(value):
         raise TrustError(code)
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
 def _b64url(raw: bytes) -> str:
+    """Encode unpadded ASCII base64url protected-header/signature bytes.
+
+    Args:
+        raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+    """
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
 def _unb64url(value) -> bytes:
+    """Decode only permitted nonempty base64url syntax.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if not isinstance(value, str) or not _B64URL.match(value):
         raise TrustError("TRUST_MALFORMED")
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
 def _header_value(name: str, value) -> None:
+    """Apply the field-specific closed trust identity, digest, timestamp or event-type syntax.
+
+    Args:
+        name: Safe field/event name selected by the containing operation.
+        value: Value whose exact supported shape is checked or serialized.
+    """
     pattern = {
         "event_id": _UUID,
         "request_id": _UUID,
@@ -140,6 +181,7 @@ def _header_value(name: str, value) -> None:
 
 @dataclass(frozen=True)
 class TrustKey:
+    """Approved public verification key and its principal/environment/type/validity constraints."""
     key_id: str
     principal: str
     environment: str
@@ -154,10 +196,21 @@ class KeyRegistry:
     """Locally pinned, operator-approved verification registry (no network key fetch)."""
 
     def __init__(self, keys: dict[str, TrustKey]):
+        """Retain the locally approved unique public verification-key map.
+
+        Args:
+            keys: Locally approved unique public verification keys.
+        """
         self._keys = keys
 
     @classmethod
     def load(cls, path: Path | str, expected_sha256: str) -> "KeyRegistry":
+        """Require the exact pinned registry digest and validate every unique local key entry.
+
+        Args:
+            path: Private original, canonical or checkpoint file path.
+            expected_sha256: Pinned SHA-256 registry identity.
+        """
         raw = Path(path).read_bytes()
         if hashlib.sha256(raw).hexdigest() != expected_sha256:
             raise TrustError("TRUST_REGISTRY_DIGEST")
@@ -180,6 +233,11 @@ class KeyRegistry:
 
     @staticmethod
     def _entry(entry) -> TrustKey:
+        """Require the closed key shape, ES256/P-256 identity and bounded validity/type policy.
+
+        Args:
+            entry: One closed local key registry record.
+        """
         if (
             not isinstance(entry, dict)
             or set(entry) != _KEY_FIELDS
@@ -220,6 +278,11 @@ class KeyRegistry:
         )
 
     def get(self, key_id: str) -> TrustKey:
+        """Return a locally registered public key or reject an unknown key identifier.
+
+        Args:
+            key_id: Non-secret approved registry key identifier.
+        """
         try:
             return self._keys[key_id]
         except KeyError:
@@ -227,6 +290,7 @@ class KeyRegistry:
 
 
 class EventSigner:
+    """Create detached ES256 sidecars from a restricted private key without rewriting event bytes."""
     def __init__(
         self,
         private_key_path: Path | str,
@@ -235,6 +299,14 @@ class EventSigner:
         issuer: str,
         environment: str,
     ):
+        """Require an owner-only regular private-key file and the supported P-256 signing algorithm.
+
+        Args:
+            private_key_path: Restricted local private-key file path; never key material.
+            key_id: Non-secret approved registry key identifier.
+            issuer: Expected event-producing principal.
+            environment: Expected locally configured trust environment.
+        """
         for value in (key_id, issuer, environment):
             _header_value("key_id", value)
         path = Path(private_key_path)
@@ -254,6 +326,7 @@ class EventSigner:
         self.key_id, self.issuer, self.environment = key_id, issuer, environment
 
     def __repr__(self):
+        """Expose only non-secret key and issuer identifiers."""
         return f"EventSigner(key_id={self.key_id!r}, issuer={self.issuer!r})"
 
     def sign(
@@ -268,6 +341,18 @@ class EventSigner:
         signed_at: datetime,
         admission_expires_at: datetime | None = None,
     ) -> str:
+        """Bind exact UTF-8 event bytes and intended consumer/identity into a detached P1363 signature.
+
+        Args:
+            body: Unchanged serialized event bytes whose identity is signed or checked.
+            event_type: Closed processing request/success/failure type.
+            event_id: Stable immutable event identity.
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            producer: Principal declared by the unchanged envelope.
+            intended_consumer: Expected principal addressed by the detached event.
+            signed_at: Aware signing timestamp bound to the header.
+            admission_expires_at: First-admission expiry required only for request sidecars.
+        """
         header = {
             "alg": ALGORITHM,
             "key_id": self.key_id,
@@ -301,7 +386,15 @@ class EventSigner:
 
 
 class EventVerifier:
+    """Verify exact detached origin against the local pinned public-key registry."""
     def __init__(self, registry: KeyRegistry, *, environment: str, consumer: str):
+        """Bind approved registry, expected trust environment and intended consumer.
+
+        Args:
+            environment: Expected locally configured trust environment.
+            consumer: Current connector/continuation or intended trust consumer, as required by the containing operation.
+            registry: Locally pinned approved public verification-key registry.
+        """
         self.registry, self.environment, self.consumer = registry, environment, consumer
 
     def verify(
@@ -316,6 +409,12 @@ class EventVerifier:
 
         Order: structure, key, signature, revocation, environment/consumer/principal/type
         bindings, key validity at ``signed_at``, future skew, event digest, event identity.
+
+        Args:
+            body: Unchanged serialized event bytes whose identity is signed or checked.
+            sidecar: Detached trust sidecar beside the unchanged envelope.
+            now: Aware current clock observation, or injected equivalent for verification.
+            expected_principal: Optional exact required origin principal.
         """
         if sidecar is None:
             raise TrustError("TRUST_MISSING")
@@ -374,6 +473,11 @@ class EventVerifier:
 
     @staticmethod
     def _parse(sidecar: str) -> tuple[dict, bytes, bytes]:
+        """Require the closed sidecar/protected-header shape and 64-byte signature representation.
+
+        Args:
+            sidecar: Detached trust sidecar beside the unchanged envelope.
+        """
         try:
             value = _loads(sidecar)
             if (
@@ -417,6 +521,7 @@ class TrustSettings:
 
     @classmethod
     def from_environment(cls):
+        """Return None when disabled or validate explicit local trust files and bounded admission window."""
         if not get_bool_from_env("PAPERLESS_OCR_TRUST_ENABLED"):
             return None
         try:
@@ -439,9 +544,11 @@ class TrustSettings:
 
     @property
     def admission_window(self) -> timedelta:
+        """Return the configured positive first-admission signing interval."""
         return timedelta(seconds=self.admission_seconds)
 
     def signer(self) -> EventSigner:
+        """Load the restricted ACL-principal signing key from configured local storage."""
         return EventSigner(
             self.signing_key_path,
             key_id=self.key_id,
@@ -450,6 +557,7 @@ class TrustSettings:
         )
 
     def verifier(self) -> EventVerifier:
+        """Create the ACL-consumer verifier using the digest-pinned local public registry."""
         registry = KeyRegistry.load(self.registry_path, self.registry_sha256)
         return EventVerifier(
             registry,

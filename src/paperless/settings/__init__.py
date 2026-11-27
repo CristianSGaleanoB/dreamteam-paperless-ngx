@@ -946,14 +946,17 @@ ARCHIVE_FILE_GENERATION = get_choice_from_env(
     default="auto",
 )
 
-# Delegation of raster OCR to the external PaperlessAcl service
-# (Strangler Fig). Off by default: the legacy in-process Tesseract
-# path is used unless this flag is enabled.
+# Retained multipart HTTP parser gate. Active receipt-bound I7/I8 processing
+# requires this historical parser disabled; it is not the public backend switch.
 OCR_ACL_ENABLED: Final[bool] = get_bool_from_env("PAPERLESS_OCR_ACL_ENABLED")
 
+# The public destination switch gates new work. Saved attempts retain their
+# original identity and recovery obligations even after the selection changes.
 OCR_SERVICE_MICROSERVICE_CONFIGURED = "OCR_SERVICE_MICROSERVICE" in os.environ
 OCR_SERVICE_MICROSERVICE = get_bool_from_env("OCR_SERVICE_MICROSERVICE", "false")
 OCR_SERVICE_PROFILE = os.getenv("PAPERLESS_OCR_SERVICE_PROFILE", "i7-synthetic")
+# This non-secret policy identity binds optional Azure intent; it does not select
+# the provider for every document or supply an Azure endpoint/credential to Django.
 OCR_SERVICE_CLOUD_POLICY_DIGEST = os.getenv("PAPERLESS_OCR_SERVICE_CLOUD_POLICY_DIGEST", "")
 OCR_GENERAL_MAXIMUM_INPUT_BYTES = get_int_from_env(
     "PAPERLESS_OCR_GENERAL_MAXIMUM_INPUT_BYTES",

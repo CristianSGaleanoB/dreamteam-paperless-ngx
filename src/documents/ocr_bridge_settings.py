@@ -1,3 +1,10 @@
+"""Explicit finite configuration for the retained isolated synthetic Python bridge.
+
+This opt-in bridge is not the approved active C# ACL. It requires all bounded
+transport settings and local trust files rather than inferring isolation from
+a development environment name.
+"""
+
 import math
 import os
 from dataclasses import dataclass
@@ -12,6 +19,7 @@ from paperless.settings.parsers import get_path_from_env
 
 @dataclass(frozen=True)
 class BridgeSettings:
+    """Explicit immutable transport, capacity and catalog settings for isolated synthetic Python bridge use."""
     host: str
     port: int
     username: str
@@ -31,6 +39,7 @@ class BridgeSettings:
     catalog: Path
 
     def validate(self):
+        """Require distinct exact channels, finite positive limits and existing credential/trust/catalog files."""
         try:
             ip_address(self.host)
             names = (self.request_stream, self.outcome_stream, self.dead_letter_stream)
@@ -67,6 +76,7 @@ class BridgeSettings:
 
     @classmethod
     def from_environment(cls):
+        """Return None when disabled; otherwise require explicit isolated synthetic configuration and every finite setting."""
         if not get_bool_from_env("PAPERLESS_OCR_BRIDGE_ENABLED"):
             return None
         if not get_bool_from_env("PAPERLESS_OCR_BRIDGE_ISOLATED_SYNTHETIC"):

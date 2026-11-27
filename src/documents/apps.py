@@ -22,6 +22,8 @@ class DocumentsConfig(AppConfig):
         from documents.signals.handlers import set_storage_path
         from documents.signals.handlers import set_tags
 
+        # Register interruption observation only; recovery remains gated by durable
+        # ownership/checkpoint evidence when the existing scheduled task executes.
         register_observer()
         document_consumption_finished.connect(add_inbox_tags)
         document_consumption_finished.connect(set_correspondent)

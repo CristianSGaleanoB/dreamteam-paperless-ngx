@@ -1,3 +1,10 @@
+"""Generate a local thumbnail from checked remote artifacts without performing OCR.
+
+Conversion is bounded by private workspace, subprocess deadline, pixel checks and
+owned process-group termination. The canonical document pipeline retains preview
+creation; document extraction/conversion for remote OCR remains service-owned.
+"""
+
 import ctypes
 import math
 import os
@@ -13,6 +20,13 @@ MAXIMUM_DENSITY = 300
 
 
 def make_remote_thumbnail(source, directory, media_type):
+    """Run bounded local preview conversion and verify resulting WEBP dimensions/content before canonical use.
+
+    Args:
+        source: Original private input path.
+        directory: Caller-owned private checkpoint or thumbnail workspace.
+        media_type: Original declared source media identity used by the saved route.
+    """
     from django.conf import settings
     from PIL import Image
 
@@ -76,6 +90,11 @@ def make_remote_thumbnail(source, directory, media_type):
 
 
 def pdf_density(path):
+    """Compute a finite first-page preview density from crop geometry, inherited rotation and pixel bounds.
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+    """
     import pikepdf
 
     with pikepdf.open(path) as pdf:
@@ -112,6 +131,15 @@ def pdf_density(path):
 
 
 def render(source, output, media_type, convert, ghostscript):
+    """Render the first page/frame through existing conversion tools with the implemented image/Ghostscript fallback.
+
+    Args:
+        source: Original private input path.
+        output: Private output path in the caller-owned workspace.
+        media_type: Original declared source media identity used by the saved route.
+        convert: Existing image conversion executable.
+        ghostscript: Existing PDF rasterization executable used only for preview fallback.
+    """
     from PIL import Image
 
     density = pdf_density(source) if media_type == "application/pdf" else None
@@ -183,6 +211,12 @@ def render(source, output, media_type, convert, ghostscript):
 
 
 def terminate_group(signum, frame):
+    """Terminate the owned thumbnail process group when its parent exits or a termination signal arrives.
+
+    Args:
+        signum: Termination signal delivered to the owned helper process.
+        frame: Interpreter signal context; unused by termination policy.
+    """
     os.killpg(os.getpgrp(), signal.SIGKILL)
 
 

@@ -1,3 +1,10 @@
+"""Retain intake context while the remote terminal outcome is still pending.
+
+The checkpoint precedes canonical effects and keeps original input/metadata for
+restart. Recovery obtains the same receipt-bound materialization and promotes
+it to a pre-effect continuation; it never silently processes the input locally.
+"""
+
 import hashlib
 import json
 from dataclasses import asdict
@@ -29,6 +36,11 @@ PROTOCOL = "i8-awaiting-outcome/1"
 
 
 def binding(intake):
+    """Verify intent integrity and bind pending context to exact intake/request/generation/input identity.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     if (
         hashlib.sha256(intake.attempt.request_body.encode()).hexdigest()
         != intake.attempt.request_fingerprint
@@ -45,6 +57,11 @@ def binding(intake):
 
 
 def read_checkpoint(intake):
+    """Verify the pending checkpoint hash, protocol, source names and retained request binding.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     proof = intake.evidence.get("pending_continuation", {})
     if proof.get("protocol") != PROTOCOL:
         raise CoordinationConflict("I8_PENDING_CHECKPOINT_REQUIRED")
@@ -64,6 +81,11 @@ def read_checkpoint(intake):
 
 
 def recovery_disposition(intake):
+    """Identify safely awaiting-outcome work while retaining live owners, incidents and missing proof.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     if intake.evidence.get("publication_failure"):
         return "publication_rejected"
     if intake.evidence.get("remote_failure"):
@@ -89,6 +111,12 @@ def recovery_disposition(intake):
 
 
 def release_waiter(intake_id, token):
+    """Mark only the current process/token pending waiter released.
+
+    Args:
+        intake_id: Stable intake primary key.
+        token: Current mutation/continuation ownership token.
+    """
     with transaction.atomic():
         row = OcrIntake.objects.select_for_update().get(pk=intake_id)
         proof = row.evidence.get("pending_continuation", {})
@@ -105,6 +133,13 @@ def release_waiter(intake_id, token):
 
 
 def capture_waiter(intake, consumer, stack):
+    """Durably preserve original input and metadata before waiting, or validate/reclaim matching released context.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        consumer: Current connector/continuation or intended trust consumer, as required by the containing operation.
+        stack: Caller-owned ExitStack keeping continuation/writer resources live.
+    """
     if (
         consumer.input_doc.root_document_id is not None
         or consumer.input_doc.mailrule_id is not None
@@ -197,6 +232,12 @@ def capture_waiter(intake, consumer, stack):
 
 
 def prepare_continuation(intake, ticket):
+    """Claim the matching recovery ticket, obtain the same materialized receipt and promote it to a checked pre-effect continuation.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        ticket: Durable recovery-delivery identity that must match before reclaim.
+    """
     from documents.ocr_intake import authorize
     from documents.ocr_intake import materialize
 

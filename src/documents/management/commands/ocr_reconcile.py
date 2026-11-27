@@ -33,9 +33,15 @@ from documents.ocr_intake_recovery import reconcile_intake
 
 
 class Command(BaseCommand):
+    """Inspect or explicitly reconcile OCR artifact, existing-document and intake obligations using durable proof."""
     help = "Inspect, release or sweep OCR artifact namespaces on the shared volume."
 
     def add_arguments(self, parser):
+        """Declare the existing command's bounded identity, evidence and operation arguments.
+
+        Args:
+            parser: Original parser or workspace facade borrowed by canonical continuation.
+        """
         actions = parser.add_subparsers(dest="action", required=True)
         inspect = actions.add_parser("inspect")
         inspect.add_argument("request_id")
@@ -81,6 +87,12 @@ class Command(BaseCommand):
         intake_resolve.add_argument("--reference", required=True)
 
     def handle(self, *args, **options):
+        """Inspect or explicitly reconcile OCR artifact, existing-document and intake obligations using durable proof. Missing or conflicting proof remains a visible command failure.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            options: Existing validated runtime/command options without changing defaults.
+        """
         if options["action"].startswith("intake-"):
             try:
                 require_default_database()

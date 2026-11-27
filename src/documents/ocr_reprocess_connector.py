@@ -1,3 +1,11 @@
+"""Admit and complete bounded remote OCR for an existing Django document.
+
+Current permissions/source identity are checked before saving authoritative
+intent. Frozen synthetic/scoped routes retain their own restrictions; General
+multiformat snapshots preserve the existing Local/Azure UI/workflow choice.
+Receipt-backed materialization does not itself claim or write the document.
+"""
+
 import hashlib
 import json
 import logging
@@ -12,7 +20,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from documents import ocr_general
-from documents.ocr_application_receipts import G5ApplicationStore
+from documents.ocr_application_receipts import OcrApplicationStore
 from documents.ocr_artifacts import ArtifactVolume
 from documents.ocr_backend import RemoteUnavailableBeforeAdmission
 from documents.ocr_backend import admission_enabled
@@ -26,9 +34,9 @@ from documents.ocr_coordination import source_digest
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_delivery import DeliveryConflict
 from documents.ocr_delivery_models import OcrDeliveryReceipt
-from documents.ocr_g5_connector import G5DjangoConnector
-from documents.ocr_g5_connector import configured_connector
-from documents.ocr_g5_connector import raise_for_failed_outcome
+from documents.ocr_event_connector import OcrDeliveryCoordinator
+from documents.ocr_event_connector import configured_connector
+from documents.ocr_event_connector import raise_for_failed_outcome
 from paperless.config import OcrConfig
 
 SCOPED_OPTIONS_ROUTE = "i7-reprocess-scoped-v2"
@@ -36,6 +44,7 @@ SCOPED_OPTIONS_PROTOCOL = "i7-scoped-options/1"
 
 
 def eligible_options():
+    """Recognize the frozen synthetic force-English PDF option cohort only."""
     config = OcrConfig()
     return (
         str(config.mode) == "force"
@@ -55,6 +64,14 @@ def eligible_options():
 
 
 def _scoped_options_evidence(document, snapshot, snapshot_sha256, source_sha256):
+    """Bind an explicitly supplied synthetic options snapshot to current source and archive-cohort evidence.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+        snapshot: Saved resolved options wrapper; never recomputed during recovery.
+        snapshot_sha256: Explicit immutable options snapshot digest.
+        source_sha256: SHA-256 identity of the original canonical source.
+    """
     from documents.consumer import should_produce_archive
     from paperless.parsers.tesseract import RasterisedDocumentParser
 
@@ -83,6 +100,12 @@ def _scoped_options_evidence(document, snapshot, snapshot_sha256, source_sha256)
 
 
 def validate_reprocess_options(application):
+    """Recheck saved archive/options evidence before application without recomputing the accepted provider choice.
+
+
+    Args:
+        application: Retained existing-document application and its immutable request/evidence.
+    """
     attempt = application.attempt
     evidence = application.evidence
     if ocr_general.is_multiformat(attempt):
@@ -179,13 +202,20 @@ def validate_reprocess_options(application):
 
 
 def admit_reprocess(document_ids, user, *, remote_ocr=False):
+    """Authorize one eligible source, snapshot options/provider, stage held bytes and save authoritative intent before dispatch.
+
+    Args:
+        document_ids: Selected canonical document IDs resolved to their root targets.
+        remote_ocr: Existing workflow/reprocess explicit cloud-engine request; independent of destination selection.
+        user: Current initiating Django user whose document permission is checked.
+    """
     general = ocr_general.enabled()
     document_profile = ocr_general.document_enabled()
     scoped = getattr(settings, "OCR_I7_SCOPED_OPTIONS_ENABLED", False)
     if (
         not admission_enabled("OCR_I7_APPLICATION_ENABLED")
         or user is None
-        or remote_ocr
+        or (remote_ocr and not ocr_general.multiformat_enabled())
         or len(document_ids) != 1
         or (not general and document_ids[0] not in settings.OCR_I7_DOCUMENT_IDS)
         or (not general and not scoped and not eligible_options())
@@ -273,6 +303,7 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
             snapshot = ocr_general.multiformat_snapshot(
                 document.mime_type,
                 document.original_filename or document.source_path.name,
+                remote_ocr=remote_ocr,
             )
         elif general:
             from documents.consumer import should_produce_archive
@@ -384,10 +415,16 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
         raise
 
 
-class G5ApplicationConnector(G5DjangoConnector):
+class OcrApplicationConnector(OcrDeliveryCoordinator):
+    """Use connector wire revision 2 for authoritative existing-document reprocessing."""
     wire_version = 2
 
     def receive(self, request_id):
+        """Commit receipt-before-ACK and retain exact confirmation evidence on its canonical application.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         status = super().receive(request_id)
         if status == "acknowledged":
             receipt = OcrDeliveryReceipt.objects.filter(
@@ -412,6 +449,11 @@ class G5ApplicationConnector(G5DjangoConnector):
         return status
 
     def materialize(self, request_id):
+        """Request checked result bytes from the ACL using the committed receipt and original intent.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         self._ready()
         attempt = self.store.get(request_id)
         self.store._check_intent(attempt)
@@ -440,19 +482,20 @@ class G5ApplicationConnector(G5DjangoConnector):
 
 
 def application_connector():
+    """Compose the existing-document HTTP seam with authoritative receipt storage and bounded response size."""
     catalog = Path(
         os.environ.get(
             "PAPERLESS_OCR_BRIDGE_CATALOG",
             Path(settings.BASE_DIR).parent / "specs/ocr-migration-design/contracts",
         ),
     )
-    store = G5ApplicationStore(catalog)
+    store = OcrApplicationStore(catalog)
     base = configured_connector(store)
     if base is None:
         raise CoordinationConflict("I7_CONNECTOR_DISABLED")
     base.client.endpoint = base.client.endpoint.rstrip("/") + "/reprocess"
     base.client.maximum_response_bytes = settings.OCR_I7_MAXIMUM_RESPONSE_BYTES
-    return G5ApplicationConnector(
+    return OcrApplicationConnector(
         store,
         base.client,
         enabled=True,
@@ -462,6 +505,11 @@ def application_connector():
 
 
 def complete_connector(request_id):
+    """Bound dispatch/wait for the retained identity, stage verified output and retain outcome_unknown on timeout.
+
+    Args:
+        request_id: Stable request identity retained across publication, receipt and recovery.
+    """
     from documents.ocr_application import stage_materialized_result
 
     connector = application_connector()

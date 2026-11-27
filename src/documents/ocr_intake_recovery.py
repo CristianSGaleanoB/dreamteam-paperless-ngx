@@ -1,3 +1,10 @@
+"""Observe interrupted intake and schedule only evidence-backed existing continuations.
+
+Recovery deliveries carry a durable ticket. Missing or conflicting proof, live
+owners, remote failures and uncertain effects remain held rather than creating
+a second canonical document.
+"""
+
 import base64
 import hashlib
 from datetime import timedelta
@@ -33,12 +40,19 @@ from documents.ocr_intake_continuation import run_continuation
 
 @shared_task(name="documents.ocr_intake_recovery.observe_interrupted_intakes")
 def observe_interrupted_intakes():
+    """Observe stopped/over-budget intake work and schedule only eligible retained recovery tickets."""
     changed = _observe_intakes()
     schedule_recoveries()
     return changed
 
 
 def _held(row, reason):
+    """Persist and log a changed automatic-recovery hold reason without changing canonical content.
+
+    Args:
+        row: Locked intake row being observed or retained.
+        reason: Bounded safe hold/rejection classification.
+    """
     from documents.ocr_backend import event
 
     if row.evidence.get("automatic_recovery_hold") == reason:
@@ -56,6 +70,7 @@ def _held(row, reason):
 
 
 def schedule_recoveries():
+    """Reserve finite recovery tickets under intake locks before publishing original continuation tasks."""
     environment = getattr(settings, "OCR_I8_ENVIRONMENT", "")
     if not settings.OCR_G1_ENABLED or not environment:
         return 0
@@ -130,6 +145,12 @@ def schedule_recoveries():
 
 @shared_task(name="documents.ocr_intake_recovery.recover_intake")
 def recover_intake(intake_id, ticket):
+    """Revalidate environment, ticket and authority, then resume only proven pending/pre-effect or complete work.
+
+    Args:
+        intake_id: Stable intake primary key.
+        ticket: Durable recovery-delivery identity that must match before reclaim.
+    """
     from documents.ocr_intake import authorize
 
     environment = getattr(settings, "OCR_I8_ENVIRONMENT", "")
@@ -184,6 +205,12 @@ def recover_intake(intake_id, ticket):
 
 
 def _observe_intakes(task_id=None, *, failed=False):
+    """Record failed, proven stopped or budget-elapsed intake interruption without treating elapsed time as stopped-owner proof.
+
+    Args:
+        task_id: Original Celery ingress task identity retained in the intake key.
+        failed: Whether the original Celery task failure was positively observed.
+    """
     environment = getattr(settings, "OCR_I8_ENVIRONMENT", "")
     if not settings.OCR_G1_ENABLED or not environment:
         return 0
@@ -237,6 +264,13 @@ def _observe_intakes(task_id=None, *, failed=False):
 
 
 def observe_failed_intake(sender=None, task_id=None, **kwargs):
+    """Observe only original consume-file failures and tolerate unavailable database observation.
+
+    Args:
+        sender: Original Django/Celery signal sender.
+        task_id: Original Celery ingress task identity retained in the intake key.
+        kwargs: Original keyword arguments forwarded unchanged by this wrapper.
+    """
     if (
         task_id is None
         or getattr(sender, "name", None) != "documents.tasks.consume_file"
@@ -249,6 +283,7 @@ def observe_failed_intake(sender=None, task_id=None, **kwargs):
 
 
 def register_observer():
+    """Register the stable Celery failure-signal observer without running recovery immediately."""
     task_failure.connect(
         observe_failed_intake,
         weak=False,
@@ -257,6 +292,14 @@ def register_observer():
 
 
 def reconcile_intake(intake_id, owner_token, *, operator_user_id, reference):
+    """Confirm only complete canonical continuation evidence under repeated current ownership, permission and artifact checks.
+
+    Args:
+        intake_id: Stable intake primary key.
+        owner_token: Exact retained mutation or continuation owner expected by recovery.
+        operator_user_id: Current operator whose canonical document permission is revalidated.
+        reference: Operator audit reference or held legacy comparison reference, according to this operation.
+    """
     _reference(reference)
     require_default_database()
     store = CoordinationStore()

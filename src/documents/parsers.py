@@ -24,7 +24,11 @@ logger = logging.getLogger("paperless.parsing")
 
 def is_mime_type_supported(mime_type: str) -> bool:
     """
-    Returns True if the mime type is supported, False otherwise
+    Return whether the original registry or enabled independent profile accepts MIME.
+
+    Independent multiformat support is an admission capability check. It does not
+    instantiate a legacy extractor for service-selected work or authorize a cloud
+    provider; the intake/reprocess seam separately binds that request.
     """
     from documents import ocr_general
 

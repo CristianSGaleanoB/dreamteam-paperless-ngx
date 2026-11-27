@@ -1,3 +1,11 @@
+"""Checkpoint and resume the original intake continuation under durable ownership.
+
+Private checkpoint bytes bind input, metadata, receipt, options and archive to
+one intake. Recovery distinguishes pre-effects, complete and uncertain effects;
+only proven stopped/released owners and the matching ticket/epoch can resume.
+Original ConsumerPlugin.run performs canonical persistence and final proof.
+"""
+
 import base64
 import hashlib
 import json
@@ -35,6 +43,11 @@ _resume = ContextVar("ocr_intake_continuation", default=None)
 
 
 def _encode(value):
+    """Encode only supported finite metadata types for durable restart without arbitrary object deserialization.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if value is None or type(value) in (str, int, bool):
         return ["scalar", value]
     if type(value) is float and math.isfinite(value):
@@ -49,6 +62,11 @@ def _encode(value):
 
 
 def _decode(value):
+    """Restore only the closed scalar/date/decimal/container metadata representation.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     kind, item = value
     if kind == "scalar":
         if (
@@ -71,6 +89,11 @@ def _decode(value):
 
 
 def _json(value):
+    """Serialize finite stable checkpoint JSON bytes.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     return json.dumps(
         value,
         sort_keys=True,
@@ -80,6 +103,11 @@ def _json(value):
 
 
 def binding(intake):
+    """Bind continuation identity to the exact intake, request, generation, input and committed receipt/options.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     return {
         "intake_id": str(intake.pk),
         "request_id": str(intake.request_id),
@@ -94,6 +122,12 @@ def binding(intake):
 
 
 def _directory(intake, checkpoint_id):
+    """Build a canonical checkpoint path under private data storage while rejecting symbolic links.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        checkpoint_id: Canonical private checkpoint identity.
+    """
     root = Path(settings.DATA_DIR).resolve() / "ocr-intake-continuations"
     directory = root / str(intake.pk) / str(UUID(checkpoint_id))
     for path in (root, directory.parent, directory):
@@ -103,6 +137,12 @@ def _directory(intake, checkpoint_id):
 
 
 def _read(path, maximum):
+    """Read a finite nonempty regular checkpoint file and reject missing, linked or oversized content.
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+        maximum: Finite byte or record bound enforced by this operation.
+    """
     if (
         path.is_symlink()
         or not path.is_file()
@@ -117,6 +157,13 @@ def _read(path, maximum):
 
 
 def capture_checkpoint(intake, consumer, owner_token):
+    """Durably capture original source, metadata and checked archive before effects under a new checkpoint identity.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        consumer: Current connector/continuation or intended trust consumer, as required by the containing operation.
+        owner_token: Exact retained mutation or continuation owner expected by recovery.
+    """
     if (
         consumer.input_doc.root_document_id is not None
         or consumer.input_doc.mailrule_id is not None
@@ -185,6 +232,11 @@ def capture_checkpoint(intake, consumer, owner_token):
 
 
 def read_checkpoint(intake):
+    """Verify checkpoint hash, epoch, names and exact retained receipt/input/options/owner binding.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     proof = intake.evidence.get("continuation", {})
     if proof.get("protocol") != PROTOCOL:
         raise CoordinationConflict("I8_CHECKPOINT_PROOF_REQUIRED")
@@ -216,6 +268,13 @@ def read_checkpoint(intake):
 
 @contextmanager
 def restore_checkpoint(intake, payload, *, proof_key="continuation"):
+    """Restore checked private source/archive and typed metadata inside a temporary continuation workspace.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        payload: Saved connector/checkpoint representation for the selected operation.
+        proof_key: Saved evidence field selecting the checked continuation protocol.
+    """
     from documents.data_models import ConsumableDocument
     from documents.data_models import DocumentMetadataOverrides
     from documents.data_models import DocumentSource
@@ -262,6 +321,11 @@ def restore_checkpoint(intake, payload, *, proof_key="continuation"):
 
 
 def recovery_disposition(intake):
+    """Classify proven pre-effects/complete recovery separately from live owners, missing proof and uncertain effects.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     if intake.evidence.get("publication_failure"):
         return "publication_rejected"
     if intake.evidence.get("remote_failure"):
@@ -301,6 +365,11 @@ def recovery_disposition(intake):
 
 
 def validate_saved_result(intake):
+    """Rematerialize the same receipt through the ACL and require unchanged saved output identities and bytes.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     from documents import ocr_general
     from documents.ocr_intake import connector
 
@@ -339,6 +408,11 @@ def validate_saved_result(intake):
 
 
 def owner_inactive(intake):
+    """Require a proven stopped process or exact protocol/epoch owner-release evidence.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+    """
     mutation = intake.mutation
     release = mutation.evidence.get("i8_owner_exit", {})
     proof = intake.evidence.get("continuation", {})
@@ -354,6 +428,11 @@ def owner_inactive(intake):
 
 
 def release_owner(intake_id):
+    """Record process/epoch exit evidence only after the current mutation context has closed.
+
+    Args:
+        intake_id: Stable intake primary key.
+    """
     from documents.ocr_coordination import _current
 
     if _current.get() is not None:
@@ -381,15 +460,29 @@ def release_owner(intake_id):
 
 
 def resuming():
+    """Report whether this task owns a checkpoint-restored intake continuation."""
     return _resume.get() is not None
 
 
 def archive_intent(produce_archive):
+    """Preserve saved archive intent while resuming instead of recalculating current options.
+
+    Args:
+        produce_archive: Saved archive intent expected by this continuation.
+    """
     current = _resume.get()
     return current["archive_intent"] if current is not None else produce_archive
 
 
 def resume_parser(intake, stack, consumer, parser):
+    """Require current intake/epoch/process/source ownership and return checked output to the original parser seam.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        stack: Caller-owned ExitStack keeping continuation/writer resources live.
+        consumer: Current connector/continuation or intended trust consumer, as required by the containing operation.
+        parser: Original parser or workspace facade borrowed by canonical continuation.
+    """
     from documents import ocr_general
     from documents.ocr_application import RemoteDocumentParser
     from documents.ocr_application import load_materialization
@@ -429,6 +522,12 @@ def resume_parser(intake, stack, consumer, parser):
 
 
 def run_continuation(intake, ticket):
+    """Claim a matching recovery ticket and epoch, restore proven pre-effect state and run the original ConsumerPlugin continuation.
+
+    Args:
+        intake: Stable Django intake and its saved intent/application evidence.
+        ticket: Durable recovery-delivery identity that must match before reclaim.
+    """
     from contextlib import ExitStack
 
     from documents.consumer import ConsumerPlugin

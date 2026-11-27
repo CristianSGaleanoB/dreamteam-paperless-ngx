@@ -410,7 +410,16 @@ class ConsumerPlugin(
     @consumer_writer
     def run(self) -> "ConsumeFileSuccessResult":
         """
-        Return the document object if it was successfully created.
+        Run the original parser, canonical persistence and post-consume continuation.
+
+        Workflows already resolved per-document metadata. The intake seam can
+        replace OCR with receipt-bound materialization before the original row,
+        file, signal and indexing effects. Creation/binding stays in Django's
+        transaction, and the enclosing intake decorator requires full continuation
+        and parser-cleanup evidence before marking remote application complete.
+
+        Returns:
+            The original consume success or stopped/duplicate result.
         """
 
         # Preflight has already run including progress update to 0%
@@ -469,7 +478,8 @@ class ConsumerPlugin(
                 self.metadata.remote_ocr or RemoteOCRConfig().remote_ocr_by_default
             )
 
-            # Based on the mime type, get the parser for that type
+            # Remote multiformat intake selects a workspace-only facade before registry
+            # lookup so legacy extraction/recognition does not process admitted service work.
             parser_class: type[ParserProtocol] | None = remote_intake_parser_class(
                 mime_type,
             ) or get_parser_registry().get_parser_for_file(
@@ -552,6 +562,8 @@ class ConsumerPlugin(
                         document_parser,
                         produce_archive,
                     )
+                    # This seam supplies checked remote evidence when selected. Its parse
+                    # hook validates saved intent; original persistence continues below.
                     document_parser.parse(
                         self.working_copy,
                         mime_type,
@@ -870,6 +882,21 @@ class ConsumerPlugin(
         page_count: int | None,
         mime_type: str,
     ) -> Document:
+        """Create the canonical row using the original metadata/date rules.
+
+        Remote OCR supplies checked text and extraction evidence through the
+        parser seam. The enclosing creation transaction retains Django authority;
+        intake binding occurs in that original transaction after row creation.
+
+        Args:
+            text: Parsed or receipt-bound text for canonical content.
+            date: Optional parser/extraction date before original fallback rules.
+            page_count: Source-appropriate canonical page count, possibly None.
+            mime_type: Original source media identity.
+
+        Returns:
+            The original newly persisted document with metadata overrides.
+        """
         # If someone gave us the original filename, use it instead of doc.
 
         self.log.debug("Saving record to database")
