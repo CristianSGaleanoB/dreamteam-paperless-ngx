@@ -13,6 +13,7 @@ from documents.ocr_event_connector import configured_connector
 
 class Command(BaseCommand):
     """Dispatch and confirm a compare-purpose intent through the active C# connector without canonical application."""
+
     def add_arguments(self, parser):
         """Declare the existing command's bounded identity, evidence and operation arguments.
 

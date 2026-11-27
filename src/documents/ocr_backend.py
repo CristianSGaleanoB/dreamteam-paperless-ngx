@@ -16,7 +16,6 @@ _observed_preference = None
 
 class RemoteUnavailableBeforeAdmission(Exception):
     """Identify conclusive connector unavailability before any remote intent is registered."""
-    pass
 
 
 def admission_enabled(capability):

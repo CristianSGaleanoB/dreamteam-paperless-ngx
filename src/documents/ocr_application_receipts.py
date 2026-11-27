@@ -18,6 +18,7 @@ from documents.ocr_event_connector import OcrReceiptStore
 
 class OcrApplicationStore(OcrReceiptStore):
     """Bind authoritative receipts to the already authorized existing-document application."""
+
     def register_intent(self, intent, *, route_revision):
         """Reject generic authoritative admission; CoordinationStore must register the application.
 

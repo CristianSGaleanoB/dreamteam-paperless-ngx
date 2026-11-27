@@ -10,6 +10,7 @@ from django.utils import timezone
 
 class OcrIntake(models.Model):
     """Stable ingress/request identity and evidence for applying one remote result to a newly created canonical document."""
+
     intake_id = models.UUIDField(primary_key=True)
     request_id = models.UUIDField(unique=True)
     ingress_key = models.CharField(max_length=256, unique=True)
@@ -36,6 +37,7 @@ class OcrIntake(models.Model):
 
     class Meta:
         """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -70,6 +72,7 @@ class OcrIntake(models.Model):
 
 class OcrMutationTarget(models.Model):
     """Canonical root generation and current writer token/phase, including retained deletion/admission-freeze state."""
+
     root_pk = models.PositiveBigIntegerField(primary_key=True)
     generation = models.PositiveBigIntegerField(default=0)
     owner_token = models.UUIDField(null=True)
@@ -79,6 +82,7 @@ class OcrMutationTarget(models.Model):
 
     class Meta:
         """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -103,6 +107,7 @@ class OcrMutationTarget(models.Model):
 
 class OcrMutation(models.Model):
     """Durable original-writer ownership over an immutable root/generation set and continuation evidence."""
+
     token = models.UUIDField(primary_key=True)
     roots = models.JSONField()
     generations = models.JSONField()
@@ -114,6 +119,7 @@ class OcrMutation(models.Model):
 
     class Meta:
         """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -132,6 +138,7 @@ class OcrMutation(models.Model):
 
 class OcrApplication(models.Model):
     """Receipt-bound existing-document result awaiting current authorization/source/generation checks and full continuation."""
+
     attempt = models.OneToOneField(
         "documents.OcrDeliveryAttempt",
         primary_key=True,
@@ -158,6 +165,7 @@ class OcrApplication(models.Model):
 
     class Meta:
         """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [

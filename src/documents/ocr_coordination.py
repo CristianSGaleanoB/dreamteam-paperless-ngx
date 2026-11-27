@@ -37,11 +37,11 @@ _current = ContextVar("ocr_mutation", default=None)
 
 class CoordinationConflict(DeliveryConflict):
     """Signal a failed generation, ownership, authorization or recovery invariant without bypassing the writer fence."""
-    pass
 
 
 class CoordinationStore:
     """Own canonical target generations and durable mutation/application coordination in Django."""
+
     def __init__(self, using="default"):
         """Bind coordination queries and transactions to one Django database alias.
 
@@ -778,6 +778,7 @@ def process_identity():
 @dataclass
 class MutationScope:
     """Current original-writer token and local completion/failure evidence."""
+
     token: object
     failed: bool = False
     completed: bool = False

@@ -19,6 +19,7 @@ logger = logging.getLogger("paperless.ocr_event_bridge")
 
 class OutcomeConsumer:
     """Retained isolated synthetic receipt-before-ACK consumer, separate from active C# processing."""
+
     def __init__(self, store, streams, options, *, verifier=None, clock=None):
         """With ``verifier`` (G3, default off) an outcome must carry a valid signature from
         the OCR service principal before I3 may record it; failures get a payload-free

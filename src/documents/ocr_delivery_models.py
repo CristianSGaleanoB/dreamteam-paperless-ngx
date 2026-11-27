@@ -11,6 +11,7 @@ from django.utils import timezone
 
 class PublicationState(models.TextChoices):
     """Persisted send knowledge: pending, unknown, confirmed, rejected or explicitly held."""
+
     PENDING = "pending"
     UNKNOWN = "unknown"
     CONFIRMED = "confirmed"
@@ -20,12 +21,14 @@ class PublicationState(models.TextChoices):
 
 class ReceiptDisposition(models.TextChoices):
     """Distinguish checked received outcomes from payload-free quarantined deliveries."""
+
     RECEIVED = "received"
     QUARANTINED = "quarantined"
 
 
 class OcrDeliveryAttempt(models.Model):
     """Immutable request identity/body/route plus revision-fenced publication reservations and recovery evidence."""
+
     request_id = models.UUIDField(primary_key=True)
     request_event_id = models.UUIDField(unique=True)
     generation = models.PositiveBigIntegerField()
@@ -52,6 +55,7 @@ class OcrDeliveryAttempt(models.Model):
 
     class Meta:
         """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         indexes = [
@@ -119,6 +123,7 @@ class OcrDeliveryAttempt(models.Model):
 
 class OcrDeliveryReceipt(models.Model):
     """Immutable terminal or quarantine evidence with event and broker-delivery uniqueness constraints."""
+
     attempt = models.ForeignKey(OcrDeliveryAttempt, null=True, on_delete=models.PROTECT)
     producer = models.CharField(max_length=64, null=True)
     event_id = models.UUIDField(null=True)
@@ -133,6 +138,7 @@ class OcrDeliveryReceipt(models.Model):
 
     class Meta:
         """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [

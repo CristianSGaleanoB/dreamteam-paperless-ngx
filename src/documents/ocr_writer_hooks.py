@@ -58,6 +58,7 @@ def document_method(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(instance, *args, **kwargs):
         """Wrap a document method with current row/root writer ownership. The original callable's result and exceptions propagate.
@@ -82,6 +83,7 @@ def bulk_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(doc_ids, *args, **kwargs):
         """Materialize the selected IDs and include any explicit root before invoking the original bulk writer. The original callable's result and exceptions propagate.
@@ -110,6 +112,7 @@ def document_view(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(view, request, *args, **kwargs):
         """Fence the view's selected canonical document around the original API operation. The original callable's result and exceptions propagate.
@@ -135,6 +138,7 @@ def document_id_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(document_id, *args, **kwargs):
         """Fence a document-ID worker without changing its original arguments or result. The original callable's result and exceptions propagate.
@@ -188,6 +192,7 @@ def index_document_task_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(self, document_id: int):
         """Fence the original single-document indexing task under its existing root. The original callable's result and exceptions propagate.
@@ -207,6 +212,7 @@ def remove_index_task_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(self, doc_id: int):
         """Fence the original document-index removal task. The original callable's result and exceptions propagate.
@@ -226,6 +232,7 @@ def bulk_document_task_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(document_ids):
         """Fence the materialized document-ID set around the original background bulk operation. The original callable's result and exceptions propagate.
@@ -270,6 +277,7 @@ def admin_object_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(admin, request, document, *args, **kwargs):
         """Fence the selected admin document while preserving the original operation. The original callable's result and exceptions propagate.
@@ -293,6 +301,7 @@ def admin_queryset_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(admin, request, queryset, *args, **kwargs):
         """Fence the original selected admin queryset before deletion effects. The original callable's result and exceptions propagate.
@@ -321,6 +330,7 @@ def maintenance_guard(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(*args, **kwargs):
         """Require drained coordination before invoking the original importer/maintenance callable. The original callable's result and exceptions propagate.
@@ -342,6 +352,7 @@ def relocation(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(sender, instance, **kwargs):
         """Bind a newly created root when required and fence original file-relocation effects. The original callable's result and exceptions propagate.
@@ -392,6 +403,7 @@ def consumer_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(consumer, *args, **kwargs):
         """Preserve active remote-intake ownership or fence the original legacy/version ingestion route. The original callable's result and exceptions propagate.
@@ -425,6 +437,7 @@ def trash_writer(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(doc_ids=None):
         """Fence explicit or currently deleted document roots before the original trash purge. The original callable's result and exceptions propagate.
@@ -449,6 +462,7 @@ def trash_writer(function):
 
 class FencedQuerySet:
     """Wrap existing queryset writes in canonical generation ownership without altering underlying SQL semantics."""
+
     def update(self, **kwargs):
         """Resolve selected/current/new roots and reject unresolved root expressions before the original update.
 
@@ -558,21 +572,19 @@ class FencedQuerySet:
 
 class FencedSoftDeleteQuerySet(FencedQuerySet, SoftDeleteQuerySet):
     """Combine canonical writer fencing with the existing soft-delete queryset."""
-    pass
 
 
 class FencedDeletedQuerySet(FencedQuerySet, DeletedQuerySet):
     """Combine canonical writer fencing with the deleted-document queryset."""
-    pass
 
 
 class FencedGlobalQuerySet(FencedQuerySet, GlobalQuerySet):
     """Combine canonical writer fencing with the all-document queryset."""
-    pass
 
 
 class DocumentManager(SoftDeleteManager.from_queryset(FencedSoftDeleteQuerySet)):
     """Preserve the original visible-document query while supplying fenced writes when enabled."""
+
     def get_queryset(self):
         """Reuse the original selection and database hints, replacing only the queryset write-fencing class when enabled."""
         original = super().get_queryset()
@@ -588,6 +600,7 @@ class DocumentManager(SoftDeleteManager.from_queryset(FencedSoftDeleteQuerySet))
 
 class DeletedDocumentManager(DeletedManager.from_queryset(FencedDeletedQuerySet)):
     """Preserve deleted-document selection while supplying fenced writes when enabled."""
+
     def get_queryset(self):
         """Reuse the original selection and database hints, replacing only the queryset write-fencing class when enabled."""
         original = super().get_queryset()
@@ -603,6 +616,7 @@ class DeletedDocumentManager(DeletedManager.from_queryset(FencedDeletedQuerySet)
 
 class GlobalDocumentManager(GlobalManager.from_queryset(FencedGlobalQuerySet)):
     """Preserve global document selection while supplying fenced writes when enabled."""
+
     def get_queryset(self):
         """Reuse the original selection and database hints, replacing only the queryset write-fencing class when enabled."""
         original = super().get_queryset()

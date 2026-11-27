@@ -1,6 +1,5 @@
 # Paperless Docker operations
 
-
 Compose V2 **2.38.2** was inspected. Project-controlled configurations use `.yaml`;
 upstream `.yml` examples and genuine editor/laboratory configurations keep their
 established paths. Dockerfiles remain beside their source contexts. No dependency,
@@ -62,25 +61,25 @@ selected by the supported G5 integration.
 
 ## Compose inventory
 
-| Previous file | Current file | Responsibility and services | Composition / inputs | Consumers and disposition |
-|---|---|---|---|---|
-| `docker-compose.acl-override.yml` | `docker/compose/compose.acl-adapter-prototype.yaml` | Historical prototype adapter; webserver | Upstream PostgreSQL/Tika first. Historical ACL flag/endpoint | Renamed/moved: Historical ACL README/setup guide; excluded from G5 launcher |
-| `PaperlessAcl/docker-compose.acl.yml` | `docker/compose/compose.acl-prototype.yaml` | Historical prototype ACL with S3 transport; acl | Prototype adapter after upstream base. SD6_LOCAL_BUILD_ROOT and private acl.aws.env | Renamed/moved: Historical ACL README/setup guide; excluded from G5 launcher |
-| `.devcontainer/docker-compose.devcontainer.sqlite-tika.yml` | `.devcontainer/docker-compose.devcontainer.sqlite-tika.yml` | Editor development environment; broker, paperless-development, gotenberg, tika | VS Code Dev Containers. Editor-only bind mounts | Kept: devcontainer.json; meaningful development names preserved |
-| `prototype/compose.lab.yaml` | `prototype/compose.lab.yaml` | Retained isolated laboratory; lab-harness | Own lab project; toggle overlay follows lab base. Synthetic/offline lab inputs | Kept: prototype README/tests; preserved unchanged |
-| `prototype/compose.search.lab.yaml` | `prototype/compose.search.lab.yaml` | Retained isolated laboratory; search-engine | Own lab project; toggle overlay follows lab base. Synthetic/offline lab inputs | Kept: prototype README/tests; preserved unchanged |
-| `prototype/toggles/compose.toggles.lab.yaml` | `prototype/toggles/compose.toggles.lab.yaml` | Retained isolated laboratory; lab-harness | Own lab project; toggle overlay follows lab base. Synthetic/offline lab inputs | Kept: prototype README/tests; preserved unchanged |
-| `docker/compose/docker-compose.postgres.yml` | `docker/compose/docker-compose.postgres.yml` | Upstream standalone example; broker, db, webserver | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/docker-compose.yml` | `docker/compose/docker-compose.yml` | Upstream standalone example; broker, db, webserver | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/docker-compose.mariadb.yml` | `docker/compose/docker-compose.mariadb.yml` | Upstream standalone example; broker, db, webserver | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/docker-compose.postgres-tika.yml` | `docker/compose/docker-compose.postgres-tika.yml` | Upstream standalone example; broker, db, webserver, gotenberg, tika | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/docker-compose.sqlite-tika.yml` | `docker/compose/docker-compose.sqlite-tika.yml` | Upstream standalone example; broker, webserver, gotenberg, tika | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/compose.sd6-integration.yaml` | `docker/compose/compose.integration.yaml` | Explicit connection to independent OCR; webserver, acl | Upstream PostgreSQL/Tika + runtime. Generated connector/ACL inputs; measured manifest; external OCR networks | Renamed/moved: scripts/docker/integrate.py + deployment.py; onboarding tests |
-| `docker/compose/docker-compose.ci-test.yml` | `docker/compose/docker-compose.ci-test.yml` | Upstream CI dependencies; gotenberg, tika, greenmail, nginx | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/docker-compose.portainer.yml` | `docker/compose/docker-compose.portainer.yml` | Upstream standalone example; broker, db, webserver | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/docker-compose.mariadb-tika.yml` | `docker/compose/docker-compose.mariadb-tika.yml` | Upstream standalone example; broker, db, webserver, gotenberg, tika | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
-| `docker/compose/compose.sd6-dev.yaml` | `docker/compose/compose.runtime.yaml` | Independent source-built Paperless runtime; db, webserver, broker, tika, gotenberg | Upstream docker-compose.postgres-tika.yml. Generated state, DB password, web port, Paperless env file | Renamed/moved: scripts/docker/deployment.py; onboarding tests |
-| `docker/compose/docker-compose.sqlite.yml` | `docker/compose/docker-compose.sqlite.yml` | Upstream standalone example; broker, webserver | Standalone upstream example. docker-compose.env; Portainer requires stack.env | Kept: Upstream installer/docs/CI as applicable; preserved unchanged |
+| Previous file                                               | Current file                                                | Responsibility and services                                                        | Composition / inputs                                                                                         | Consumers and disposition                                                    |
+| ----------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `docker-compose.acl-override.yml`                           | `docker/compose/compose.acl-adapter-prototype.yaml`         | Historical prototype adapter; webserver                                            | Upstream PostgreSQL/Tika first. Historical ACL flag/endpoint                                                 | Renamed/moved: Historical ACL README/setup guide; excluded from G5 launcher  |
+| `PaperlessAcl/docker-compose.acl.yml`                       | `docker/compose/compose.acl-prototype.yaml`                 | Historical prototype ACL with S3 transport; acl                                    | Prototype adapter after upstream base. SD6_LOCAL_BUILD_ROOT and private acl.aws.env                          | Renamed/moved: Historical ACL README/setup guide; excluded from G5 launcher  |
+| `.devcontainer/docker-compose.devcontainer.sqlite-tika.yml` | `.devcontainer/docker-compose.devcontainer.sqlite-tika.yml` | Editor development environment; broker, paperless-development, gotenberg, tika     | VS Code Dev Containers. Editor-only bind mounts                                                              | Kept: devcontainer.json; meaningful development names preserved              |
+| `prototype/compose.lab.yaml`                                | `prototype/compose.lab.yaml`                                | Retained isolated laboratory; lab-harness                                          | Own lab project; toggle overlay follows lab base. Synthetic/offline lab inputs                               | Kept: prototype README/tests; preserved unchanged                            |
+| `prototype/compose.search.lab.yaml`                         | `prototype/compose.search.lab.yaml`                         | Retained isolated laboratory; search-engine                                        | Own lab project; toggle overlay follows lab base. Synthetic/offline lab inputs                               | Kept: prototype README/tests; preserved unchanged                            |
+| `prototype/toggles/compose.toggles.lab.yaml`                | `prototype/toggles/compose.toggles.lab.yaml`                | Retained isolated laboratory; lab-harness                                          | Own lab project; toggle overlay follows lab base. Synthetic/offline lab inputs                               | Kept: prototype README/tests; preserved unchanged                            |
+| `docker/compose/docker-compose.postgres.yml`                | `docker/compose/docker-compose.postgres.yml`                | Upstream standalone example; broker, db, webserver                                 | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/docker-compose.yml`                         | `docker/compose/docker-compose.yml`                         | Upstream standalone example; broker, db, webserver                                 | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/docker-compose.mariadb.yml`                 | `docker/compose/docker-compose.mariadb.yml`                 | Upstream standalone example; broker, db, webserver                                 | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/docker-compose.postgres-tika.yml`           | `docker/compose/docker-compose.postgres-tika.yml`           | Upstream standalone example; broker, db, webserver, gotenberg, tika                | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/docker-compose.sqlite-tika.yml`             | `docker/compose/docker-compose.sqlite-tika.yml`             | Upstream standalone example; broker, webserver, gotenberg, tika                    | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/compose.sd6-integration.yaml`               | `docker/compose/compose.integration.yaml`                   | Explicit connection to independent OCR; webserver, acl                             | Upstream PostgreSQL/Tika + runtime. Generated connector/ACL inputs; measured manifest; external OCR networks | Renamed/moved: scripts/docker/integrate.py + deployment.py; onboarding tests |
+| `docker/compose/docker-compose.ci-test.yml`                 | `docker/compose/docker-compose.ci-test.yml`                 | Upstream CI dependencies; gotenberg, tika, greenmail, nginx                        | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/docker-compose.portainer.yml`               | `docker/compose/docker-compose.portainer.yml`               | Upstream standalone example; broker, db, webserver                                 | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/docker-compose.mariadb-tika.yml`            | `docker/compose/docker-compose.mariadb-tika.yml`            | Upstream standalone example; broker, db, webserver, gotenberg, tika                | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
+| `docker/compose/compose.sd6-dev.yaml`                       | `docker/compose/compose.runtime.yaml`                       | Independent source-built Paperless runtime; db, webserver, broker, tika, gotenberg | Upstream docker-compose.postgres-tika.yml. Generated state, DB password, web port, Paperless env file        | Renamed/moved: scripts/docker/deployment.py; onboarding tests                |
+| `docker/compose/docker-compose.sqlite.yml`                  | `docker/compose/docker-compose.sqlite.yml`                  | Upstream standalone example; broker, webserver                                     | Standalone upstream example. docker-compose.env; Portainer requires stack.env                                | Kept: Upstream installer/docs/CI as applicable; preserved unchanged          |
 
 New `compose.retained-resources.yaml` binds only existing external volumes/networks.
 Its required old project identity has no machine-specific default. Upstream examples
@@ -153,14 +152,14 @@ discover the actual saved installation rather than assuming those generated name
 
 ## Persistence and network boundaries
 
-| Logical volume | Existing physical volume | Consumer / mount |
-|---|---|---|
-| data | sd6-paperless-dev_data | webserver /usr/src/paperless/data |
-| media | sd6-paperless-dev_media | webserver /usr/src/paperless/media |
-| export | sd6-paperless-dev_export | webserver /usr/src/paperless/export |
-| consume | sd6-paperless-dev_consume | webserver /usr/src/paperless/consume |
-| pgdata | sd6-paperless-dev_pgdata | db /var/lib/postgresql |
-| redisdata | sd6-paperless-dev_redisdata | broker /data |
+| Logical volume | Existing physical volume    | Consumer / mount                     |
+| -------------- | --------------------------- | ------------------------------------ |
+| data           | sd6-paperless-dev_data      | webserver /usr/src/paperless/data    |
+| media          | sd6-paperless-dev_media     | webserver /usr/src/paperless/media   |
+| export         | sd6-paperless-dev_export    | webserver /usr/src/paperless/export  |
+| consume        | sd6-paperless-dev_consume   | webserver /usr/src/paperless/consume |
+| pgdata         | sd6-paperless-dev_pgdata    | db /var/lib/postgresql               |
+| redisdata      | sd6-paperless-dev_redisdata | broker /data                         |
 
 Paperless owns these databases/documents/users and canonical OCR materialization.
 ACL private inputs/artifact bindings remain at their original paths. The existing

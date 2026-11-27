@@ -34,6 +34,7 @@ from documents.ocr_intake_recovery import reconcile_intake
 
 class Command(BaseCommand):
     """Inspect or explicitly reconcile OCR artifact, existing-document and intake obligations using durable proof."""
+
     help = "Inspect, release or sweep OCR artifact namespaces on the shared volume."
 
     def add_arguments(self, parser):

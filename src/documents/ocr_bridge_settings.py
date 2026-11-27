@@ -20,6 +20,7 @@ from paperless.settings.parsers import get_path_from_env
 @dataclass(frozen=True)
 class BridgeSettings:
     """Explicit immutable transport, capacity and catalog settings for isolated synthetic Python bridge use."""
+
     host: str
     port: int
     username: str

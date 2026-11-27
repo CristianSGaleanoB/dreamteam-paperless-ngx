@@ -15,6 +15,7 @@ from documents.ocr_event_connector import configured_connector
 
 class Command(BaseCommand):
     """Run a bounded compare-only connector exchange using a held legacy reference and committed receipt."""
+
     def add_arguments(self, parser):
         """Declare the existing command's bounded identity, evidence and operation arguments.
 

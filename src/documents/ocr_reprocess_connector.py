@@ -417,6 +417,7 @@ def admit_reprocess(document_ids, user, *, remote_ocr=False):
 
 class OcrApplicationConnector(OcrDeliveryCoordinator):
     """Use connector wire revision 2 for authoritative existing-document reprocessing."""
+
     wire_version = 2
 
     def receive(self, request_id):

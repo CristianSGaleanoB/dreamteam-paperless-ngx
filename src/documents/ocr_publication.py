@@ -55,6 +55,7 @@ HOLD_DEADLINE = "PUBLICATION_DEADLINE"
 
 class PolicyError(ValueError):
     """Expose a stable invalid/missing bounded publication-policy code."""
+
     def __init__(self, code: str) -> None:
         """Retain only the safe policy rejection code.
 
@@ -67,16 +68,15 @@ class PolicyError(ValueError):
 
 class AdmissionRefused(Exception):
     """Signal the process-local admission circuit currently forbids new requests."""
-    pass
 
 
 class PublicationRejected(Exception):
     """Represent definite pre-acceptance transport rejection rather than uncertain publication."""
-    pass
 
 
 class PublicationTransport(Protocol):
     """Historical bounded-send seam used by synthetic publication qualification."""
+
     def send(self, body: str, *, timeout: float) -> None:
         """Attempt one send within the supplied absolute-operation budget; ambiguous failures must not imply no publication.
 
@@ -89,6 +89,7 @@ class PublicationTransport(Protocol):
 
 class PublicationOutcome(StrEnum):
     """Observed pending/confirmed/rejected/unknown/exhausted/held publication knowledge."""
+
     PENDING = "pending"
     CONFIRMED = "confirmed"
     REJECTED = "rejected"
@@ -123,6 +124,7 @@ def _positive_integer(value: object) -> bool:
 @dataclass(frozen=True)
 class PublicationPolicy:
     """Finite send/deadline/jitter and admission-circuit settings for the retained publisher."""
+
     maximum_sends: int
     send_timeout_seconds: float
     deadline_seconds: float
@@ -215,6 +217,7 @@ def classify(attempt: OcrDeliveryAttempt) -> PublicationOutcome:
 
 class AdmissionCircuit:
     """Process-local lock-protected admission breaker; it does not close durable recovery."""
+
     def __init__(
         self,
         *,
@@ -296,6 +299,7 @@ class AdmissionCircuit:
 
 class OcrPublisher:
     """Retained reservation-before-send publication coordinator with finite retry and recovery allowances."""
+
     def __init__(
         self,
         store: DeliveryStore,

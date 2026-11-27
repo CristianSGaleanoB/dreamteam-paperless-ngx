@@ -97,6 +97,7 @@ _CONNECTOR_ERROR_CODES = frozenset(
 
 class OcrConnectorHttpError(HTTPError):
     """Carry only bounded HTTP status and an allowlisted safe connector error."""
+
     def __init__(self, status, safe_code):
         """Construct a sanitized connector HTTP failure without retaining URL, token or response body.
 
@@ -140,6 +141,7 @@ def _json(value):
 
 class RemoteOcrFailed(CoordinationConflict):
     """Represent a checked remote terminal failure without treating it as local fallback permission."""
+
     def __init__(self, failure):
         """Retain the receipt-bound safe failure projection.
 
@@ -209,6 +211,7 @@ def raise_for_failed_outcome(response, attempt, receipt):
 
 class OcrReceiptStore(DeliveryStore):
     """Extend durable delivery state with active connector dispatch/receipt and comparison evidence."""
+
     def record_dispatch(
         self,
         request_id,
@@ -493,6 +496,7 @@ class OcrReceiptStore(DeliveryStore):
 
 class OcrDeliveryCoordinator:
     """Coordinate committed send reservations and receipt-before-ACK HTTP operations."""
+
     wire_version = 1
 
     def __init__(
@@ -706,6 +710,7 @@ class OcrDeliveryCoordinator:
 
 class _NoRedirect(HTTPRedirectHandler):
     """Prevent credential-bearing connector or identity-provider requests from following redirects."""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         """Refuse the redirect so the configured origin remains the request boundary.
 
@@ -722,6 +727,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 class OcrConnectorHttpClient:
     """Bounded HTTPS machine client for the existing C# ACL connector."""
+
     def __init__(
         self,
         endpoint,

@@ -213,6 +213,7 @@ def load_materialization(application):
 
 class MaterializedParser:
     """Expose checked remote text/archive/extraction through the original parser-facing continuation seam."""
+
     def __init__(self, borrowed, evidence):
         """Borrow parser lifecycle behavior and bind previously checked materialization evidence.
 
@@ -354,6 +355,7 @@ def parser_for_reprocess(document, parser):
 
 class RemoteDocumentParser:
     """Own only a private parser workspace for independently processed documents; direct parse is forbidden."""
+
     name = "Independent document processing"
     version = "1"
     uses_remote_service = False
@@ -425,8 +427,10 @@ def independent_parser_class(media):
     Args:
         media: Declared original source media identity.
     """
+
     class BoundRemoteDocumentParser(RemoteDocumentParser):
         """Bind the original source media while retaining the workspace-only parser behavior."""
+
         source_media_type = media
 
     return BoundRemoteDocumentParser
@@ -464,6 +468,7 @@ def reprocess_task(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(document_id, *, remote_ocr=False, ocr_application_id=None):
         """Reuse retained remote materialization under a claimed writer token and mark applied only after complete continuation proof.

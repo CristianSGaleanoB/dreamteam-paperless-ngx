@@ -25,7 +25,9 @@ def main():
         description="Explicitly authorize one synthetic one-page Azure F0 upload through isolated Paperless; always pause submissions afterward.",
     )
     parser.add_argument(
-        "--authorize-f0-single-page", action="store_true", required=True,
+        "--authorize-f0-single-page",
+        action="store_true",
+        required=True,
     )
     parser.parse_args()
     dev.config()
@@ -62,7 +64,8 @@ def main():
         if content_type:
             headers["Content-Type"] = content_type
         with opener.open(
-            urllib.request.Request(url + path, data=data, headers=headers), timeout=30,
+            urllib.request.Request(url + path, data=data, headers=headers),
+            timeout=30,
         ) as response:
             return json.load(response)
 
@@ -73,7 +76,8 @@ def main():
             "The isolated Paperless environment must have no unfinished tasks",
         )
     project = json.loads((ocr / "connector.json").read_text()).get(
-        "project", "sd6-ocr-dev",
+        "project",
+        "sd6-ocr-dev",
     )
     cid = (
         dev.docker(
@@ -99,7 +103,14 @@ def main():
         "b=io.BytesIO(); im.save(b,format='PDF',resolution=150); sys.stdout.buffer.write(b.getvalue())"
     )
     document = dev.docker(
-        "docker", "exec", cid, "/opt/document/bin/python", "-I", "-B", "-c", generator,
+        "docker",
+        "exec",
+        cid,
+        "/opt/document/bin/python",
+        "-I",
+        "-B",
+        "-c",
+        generator,
     )
     boundary = "sd6-" + uuid.uuid4().hex
     body = (

@@ -25,6 +25,7 @@ from documents.ocr_publication import PublicationRejected
 @dataclass(frozen=True)
 class OutcomeDelivery:
     """Observed synthetic bridge entry with envelope, delivery count and optional detached signature."""
+
     entry_id: str
     body: str
     delivery_count: int
@@ -56,6 +57,7 @@ def stream_fields(fields):
 
 class DeadlineSocket:
     """Cap every delegated socket read/write by one monotonic operation deadline."""
+
     def __init__(self, sock, deadline):
         """Bind the existing socket and absolute monotonic deadline without extending it.
 
@@ -131,6 +133,7 @@ class DeadlineSocket:
 
 class DeadlineConnection(SSLConnection):
     """TLS Redis connection whose establishment and socket operations share one absolute deadline."""
+
     def __init__(self, *args, deadline, **kwargs):
         """Retain the monotonic deadline while preserving Redis connection arguments.
 
@@ -159,6 +162,7 @@ class DeadlineConnection(SSLConnection):
 
 class ValkeyTransport:
     """Retained synthetic role/TLS transport with explicit reclaim, bounded capacity and no hidden Redis retries."""
+
     def __init__(self, options, *, signer=None, admission_window=None, clock=None):
         """With ``signer`` (G3, default off) each request carries a ``trust`` sidecar whose
         admission deadline is the signing time plus ``admission_window``.

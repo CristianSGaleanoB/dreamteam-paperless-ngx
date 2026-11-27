@@ -68,13 +68,13 @@ Standalone requires only this repository and starts **five containers**; ACL is 
 only for integration. To use the external OCR Service, follow
 [Integrated deployment](#integrated-deployment) instead.
 
-| Command | Purpose |
-|---|---|
-| `setup.sh` | Generate private database/Django credentials and initial-admin configuration outside the checkout. Repeated setup validates and preserves existing state. |
-| `config.sh` | Validate generated inputs, bind sources and the Compose model without printing resolved secrets. |
-| `build.sh` | Build Django/Angular from source, build ACL when integration is saved, and pull missing infrastructure images; start no services. |
-| `up.sh` | Start the saved standalone stack from prepared images with no build, pull or container recreation. |
-| `status.sh` | Check expected services and HTTP availability; with integration, also verify ACL HTTPS readiness and remote backend selection. |
+| Command     | Purpose                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup.sh`  | Generate private database/Django credentials and initial-admin configuration outside the checkout. Repeated setup validates and preserves existing state. |
+| `config.sh` | Validate generated inputs, bind sources and the Compose model without printing resolved secrets.                                                          |
+| `build.sh`  | Build Django/Angular from source, build ACL when integration is saved, and pull missing infrastructure images; start no services.                         |
+| `up.sh`     | Start the saved standalone stack from prepared images with no build, pull or container recreation.                                                        |
+| `status.sh` | Check expected services and HTTP availability; with integration, also verify ACL HTTPS readiness and remote backend selection.                            |
 
 Fresh setup sets `OCR_SERVICE_MICROSERVICE=false` and disables remote connectors.
 Original in-process OCR keeps working without an OCR checkout, Keycloak or external
@@ -571,14 +571,14 @@ compatibility forwarders. The launcher combines the PostgreSQL/Tika base with th
 runtime overlay and, when configured, the integration overlay. Avoid bare Compose
 commands or historical prototype launchers for new installations.
 
-| Default container | Responsibility |
-|---|---|
-| `paperless-webserver-1` | Django/Angular, existing Celery worker/scheduler and folder consumer |
-| `paperless-db-1` | Paperless PostgreSQL; canonical documents, metadata, users and coordination |
-| `paperless-broker-1` | Paperless Valkey for legacy task queue/cache; separate from G5 |
-| `paperless-tika-1` | Paperless standalone text/document extraction |
-| `paperless-gotenberg-1` | Paperless standalone document conversion |
-| `paperless-acl-1` | Integrated C# ACL, event translation, receipts and checked materialization |
+| Default container       | Responsibility                                                              |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `paperless-webserver-1` | Django/Angular, existing Celery worker/scheduler and folder consumer        |
+| `paperless-db-1`        | Paperless PostgreSQL; canonical documents, metadata, users and coordination |
+| `paperless-broker-1`    | Paperless Valkey for legacy task queue/cache; separate from G5              |
+| `paperless-tika-1`      | Paperless standalone text/document extraction                               |
+| `paperless-gotenberg-1` | Paperless standalone document conversion                                    |
+| `paperless-acl-1`       | Integrated C# ACL, event translation, receipts and checked materialization  |
 
 The first five run standalone; ACL is the sixth in integrated mode. OCR has eight own
 containers: worker, converter gateway, OCR PostgreSQL, IAM PostgreSQL, Keycloak,
@@ -590,14 +590,14 @@ See [Docker operations](docker/README.md) for full composition and network owner
 
 ### Persistence and safe lifecycle
 
-| Operation | Effect on persisted data |
-|---|---|
-| Stop | Stops processes; retains containers, networks, named volumes and external state. |
-| Start | Uses saved state/images and the same persistent resources. |
-| Restart | Stop then the documented ordered startup; initialization reuses existing data. |
-| Build | Prepares images/manifests; does not deploy them or delete data. |
-| Container recreation | Replaces selected containers while reusing named volumes/private bind paths. |
-| Permanent volume/state deletion | Destroys databases, documents or recovery/trust state; not routine maintenance. |
+| Operation                       | Effect on persisted data                                                         |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| Stop                            | Stops processes; retains containers, networks, named volumes and external state. |
+| Start                           | Uses saved state/images and the same persistent resources.                       |
+| Restart                         | Stop then the documented ordered startup; initialization reuses existing data.   |
+| Build                           | Prepares images/manifests; does not deploy them or delete data.                  |
+| Container recreation            | Replaces selected containers while reusing named volumes/private bind paths.     |
+| Permanent volume/state deletion | Destroys databases, documents or recovery/trust state; not routine maintenance.  |
 
 Paperless persists data/indexes, media, PostgreSQL, broker data, export and consume in
 named volumes. OCR persists its databases/broker in separate volumes and keeps artifacts,
@@ -620,22 +620,22 @@ df -h /
 free -h
 ```
 
-| Symptom | Action |
-|---|---|
-| Docker daemon unavailable | Start the local Docker daemon and confirm `docker info` succeeds. Check the selected local Docker context. |
-| Docker permission denied | Ask the host administrator for Docker socket access through the approved host configuration. Docker access is privileged; avoid making the socket world-writable. |
-| Image build/download failure | Check disk/RAM, registry access and the named build step. Rerun `build.sh` after resolving the cause; startup does not build or pull. Do not substitute another developer's temporary image. |
-| Insufficient disk/RAM | Inspect the commands above, free unrelated capacity through the owner's normal process or allocate more resources. Do not reset project volumes. |
-| Missing generated configuration | On a fresh clone run `setup.sh`. On an existing install check `paths.sh`, the original user and state overrides; preserve partial/changed state for review. |
-| Paperless slow on first start | Database initialization, migrations and worker startup can take several minutes. Inspect webserver logs and retry status after initialization; do not delete data. |
-| Keycloak slow on first start | Allow database initialization/realm import and inspect Keycloak logs. Wait for OCR status before integrated Paperless startup. |
-| OCR Service unavailable | Check OCR status/logs and its database, broker, IAM and converter health. Keep admitted/uncertain work for recovery. |
-| Integration configuration missing | Complete OCR build/start/status, then Paperless setup/integrate/config/build/up-integrated in that order. Both checkouts must use the same Docker daemon. |
-| Provider/manifest binding changed | On an existing integration run `integrate.sh --refresh-provider` before Paperless setup/config/build/start. Do not hand-edit measured pins. |
-| TLS, broker or authentication failure | Check host time, certificate validity, matching state/volumes and supported ACL/UID mappings. Preserve TLS, authentication and integrity checks. |
-| Cloud disabled / `OCR_CLOUD_POLICY_CONFIGURATION` | Complete service-owned setup/policy preparation and integration refresh. UI endpoint/key values alone do not configure OCR Service. Local needs no Azure. |
-| Missing Azure configuration | Obtain the approved resource endpoint/tier/key and run `setup-cloud.sh` in a secure terminal. Configuration grants no submission authorization. |
-| Cloud configured but no recognition | Check pause gate, effective UI mode/overrides, accepted policy and supported options. Source-text handling may need no external recognition. |
+| Symptom                                           | Action                                                                                                                                                                                       |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Docker daemon unavailable                         | Start the local Docker daemon and confirm `docker info` succeeds. Check the selected local Docker context.                                                                                   |
+| Docker permission denied                          | Ask the host administrator for Docker socket access through the approved host configuration. Docker access is privileged; avoid making the socket world-writable.                            |
+| Image build/download failure                      | Check disk/RAM, registry access and the named build step. Rerun `build.sh` after resolving the cause; startup does not build or pull. Do not substitute another developer's temporary image. |
+| Insufficient disk/RAM                             | Inspect the commands above, free unrelated capacity through the owner's normal process or allocate more resources. Do not reset project volumes.                                             |
+| Missing generated configuration                   | On a fresh clone run `setup.sh`. On an existing install check `paths.sh`, the original user and state overrides; preserve partial/changed state for review.                                  |
+| Paperless slow on first start                     | Database initialization, migrations and worker startup can take several minutes. Inspect webserver logs and retry status after initialization; do not delete data.                           |
+| Keycloak slow on first start                      | Allow database initialization/realm import and inspect Keycloak logs. Wait for OCR status before integrated Paperless startup.                                                               |
+| OCR Service unavailable                           | Check OCR status/logs and its database, broker, IAM and converter health. Keep admitted/uncertain work for recovery.                                                                         |
+| Integration configuration missing                 | Complete OCR build/start/status, then Paperless setup/integrate/config/build/up-integrated in that order. Both checkouts must use the same Docker daemon.                                    |
+| Provider/manifest binding changed                 | On an existing integration run `integrate.sh --refresh-provider` before Paperless setup/config/build/start. Do not hand-edit measured pins.                                                  |
+| TLS, broker or authentication failure             | Check host time, certificate validity, matching state/volumes and supported ACL/UID mappings. Preserve TLS, authentication and integrity checks.                                             |
+| Cloud disabled / `OCR_CLOUD_POLICY_CONFIGURATION` | Complete service-owned setup/policy preparation and integration refresh. UI endpoint/key values alone do not configure OCR Service. Local needs no Azure.                                    |
+| Missing Azure configuration                       | Obtain the approved resource endpoint/tier/key and run `setup-cloud.sh` in a secure terminal. Configuration grants no submission authorization.                                              |
+| Cloud configured but no recognition               | Check pause gate, effective UI mode/overrides, accepted policy and supported options. Source-text handling may need no external recognition.                                                 |
 
 If **18000 is occupied**, choose `SD6_WEB_PORT=18010` before setup of a fresh,
 separately owned configuration, retaining that value. Existing state preserves its

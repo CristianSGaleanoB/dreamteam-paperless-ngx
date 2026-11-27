@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from operation_lock import locked
 
 REPO = Path(__file__).resolve().parents[2]
-COMPONENT = 'paperless'
+COMPONENT = "paperless"
 DEFAULT_WEB_PORT = 18000
 identity = hashlib.sha256(str(REPO).encode()).hexdigest()[:12]
 STATE = (
@@ -29,8 +29,14 @@ STATE = (
             os.environ.get(
                 "SD6_PAPERLESS_DEV_STATE",
                 str(
-                    Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
-                    / "sd6" / ("paperless-" + identity),
+                    Path(
+                        os.environ.get(
+                            "XDG_STATE_HOME",
+                            str(Path.home() / ".local/state"),
+                        ),
+                    )
+                    / "sd6"
+                    / ("paperless-" + identity),
                 ),
             ),
         ),
@@ -44,7 +50,8 @@ STATE = (
 recorded_project = "paperless"
 if (STATE / "ready.json").is_file():
     recorded_project = json.loads((STATE / "ready.json").read_text()).get(
-        "project", "sd6-paperless-dev",
+        "project",
+        "sd6-paperless-dev",
     )
 PROJECT = os.environ.get(
     "SD6_PAPERLESS_PROJECT",
@@ -53,18 +60,22 @@ PROJECT = os.environ.get(
 if not re.fullmatch(r"[a-z0-9][a-z0-9_-]+", PROJECT):
     raise RuntimeError("Invalid Paperless Compose project identity")
 
-RESOURCE_VOLUMES = ['data', 'media', 'pgdata', 'redisdata', 'export', 'consume']
-RESOURCE_NETWORKS = ['default', 'connector']
+RESOURCE_VOLUMES = ["data", "media", "pgdata", "redisdata", "export", "consume"]
+RESOURCE_NETWORKS = ["default", "connector"]
 RESOURCE_PROJECT = recorded_project
 if (STATE / "ready.json").is_file():
-    RESOURCE_PROJECT = json.loads((STATE / "ready.json").read_text()).get("retained_project", PROJECT)
+    RESOURCE_PROJECT = json.loads((STATE / "ready.json").read_text()).get(
+        "retained_project",
+        PROJECT,
+    )
 else:
     RESOURCE_PROJECT = PROJECT
 
 
 def read_ocr_binding(state):
     spec = importlib.util.spec_from_file_location(
-        "sd6_paperless_ocr_binding", REPO / "scripts/docker/ocr_configuration.py",
+        "sd6_paperless_ocr_binding",
+        REPO / "scripts/docker/ocr_configuration.py",
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -155,7 +166,9 @@ def docker(*args, show=False):
     if os.environ.get("SD6_ACL_BUILD_CONTEXT"):
         context = Path(os.environ["SD6_ACL_BUILD_CONTEXT"]).expanduser().resolve()
         if not (context / "paperless-ngx/PaperlessAcl/Dockerfile").is_file():
-            raise RuntimeError("SD6_ACL_BUILD_CONTEXT must contain the prepared source layout")
+            raise RuntimeError(
+                "SD6_ACL_BUILD_CONTEXT must contain the prepared source layout",
+            )
         env["SD6_ACL_BUILD_CONTEXT"] = str(context)
     result = subprocess.run(args, env=env, capture_output=True)
     if result.returncode:
@@ -249,8 +262,13 @@ def check(*, refresh_manifest=False):
             "Private state directory must be owned by this user and mode 0700",
         )
     migration = STATE / "project-migration.json"
-    if migration.exists() and json.loads(migration.read_text()).get("phase") in {"pending", "restoring"}:
-        raise RuntimeError("Project metadata migration interrupted; use migrate-project.sh --rollback before operation")
+    if migration.exists() and json.loads(migration.read_text()).get("phase") in {
+        "pending",
+        "restoring",
+    }:
+        raise RuntimeError(
+            "Project metadata migration interrupted; use migrate-project.sh --rollback before operation",
+        )
     record = json.loads((STATE / "ready.json").read_text())
     if record.get("project", "sd6-paperless-dev") != PROJECT:
         raise RuntimeError("Private state belongs to a different Compose project")
@@ -332,13 +350,20 @@ def compose(*args):
             str(REPO / "docker/compose/compose.integration.yaml"),
         ]
     if (STATE / "retained-resources.env").is_file():
-        result += ["--env-file", str(STATE / "retained-resources.env"), "-f", str(REPO / "docker/compose/compose.retained-resources.yaml")]
+        result += [
+            "--env-file",
+            str(STATE / "retained-resources.env"),
+            "-f",
+            str(REPO / "docker/compose/compose.retained-resources.yaml"),
+        ]
     return result + list(args)
 
 
 def claim():
     if RESOURCE_PROJECT != PROJECT:
-        from project_migration import verify_resources, verify_writers
+        from project_migration import verify_resources
+        from project_migration import verify_writers
+
         verify_resources(sys.modules[__name__], RESOURCE_PROJECT)
         verify_writers(sys.modules[__name__], RESOURCE_PROJECT, PROJECT)
     for kind in ["container", "volume", "network"]:
@@ -408,7 +433,7 @@ def main():
         sys.stdout.write(str(STATE) + "\n")
         return
     if args.action == "project":
-        print(PROJECT)
+        sys.stdout.write(str(PROJECT) + "\n")
         return
     model = config()
     if args.action == "config":
@@ -416,7 +441,18 @@ def main():
     claim()
     if args.action == "build":
         docker(*compose("build"), show=True)
-        docker(*compose("pull", "--policy", "missing", "db", "broker", "tika", "gotenberg"), show=True)
+        docker(
+            *compose(
+                "pull",
+                "--policy",
+                "missing",
+                "db",
+                "broker",
+                "tika",
+                "gotenberg",
+            ),
+            show=True,
+        )
         sys.stdout.write("Images prepared; no stack started.\n")
     elif args.action in ["up", "up-integrated"]:
         if args.action == "up-integrated" and "acl" not in model["services"]:

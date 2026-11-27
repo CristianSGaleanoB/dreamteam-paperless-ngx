@@ -1,10 +1,11 @@
 """Serialize local deployment commands and project metadata transitions per state."""
-from contextlib import contextmanager
+
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import stat
+from contextlib import contextmanager
+from pathlib import Path
 
 
 @contextmanager
@@ -18,12 +19,18 @@ def locked(state, repository=None):
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         value = os.fstat(descriptor)
-        if not stat.S_ISREG(value.st_mode) or value.st_uid != os.getuid() or value.st_mode & 0o077:
+        if (
+            not stat.S_ISREG(value.st_mode)
+            or value.st_uid != os.getuid()
+            or value.st_mode & 0o077
+        ):
             raise RuntimeError("Deployment lock ownership/permissions require review")
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError("Another deployment operation holds this state; retry after it finishes") from None
+            raise RuntimeError(
+                "Another deployment operation holds this state; retry after it finishes",
+            ) from None
         yield
     finally:
         os.close(descriptor)

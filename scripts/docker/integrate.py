@@ -87,7 +87,9 @@ def integration_values(ocr, pin, connector, local_pin=None):
         SD6_CONNECTOR_SECRET_ROOT=dev.STATE / "connector",
         SD6_MULTIFORMAT_MANIFEST_SHA256=local_pin or pin,
     )
-    project = connector.get("network_project") or connector.get("project") or "sd6-ocr-dev"
+    project = (
+        connector.get("network_project") or connector.get("project") or "sd6-ocr-dev"
+    )
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]+", project):
         raise RuntimeError("Invalid selected OCR project identity")
     values.update(
@@ -180,13 +182,20 @@ def main():
     parser.add_argument("--refresh-provider", action="store_true")
     args = parser.parse_args()
     dev.check(refresh_manifest=True)
-    ocr_repository = Path(os.environ.get("SD6_OCR_REPOSITORY", str(dev.REPO.parent / "ocr-service"))).expanduser().resolve()
+    ocr_repository = (
+        Path(os.environ.get("SD6_OCR_REPOSITORY", str(dev.REPO.parent / "ocr-service")))
+        .expanduser()
+        .resolve()
+    )
     ocr_script = ocr_repository / "scripts/docker/deployment.py"
     if not args.ocr_state:
         command = [sys.executable, str(ocr_script), "paths"]
         args.ocr_state = Path(
             subprocess.run(
-                command, check=True, capture_output=True, text=True,
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
             ).stdout.strip(),
         )
     ocr = args.ocr_state.expanduser().resolve()
@@ -207,9 +216,7 @@ def main():
     binding = dev.read_ocr_binding(ocr)
     provider, pin = binding["provider"], binding["pin"]
     cloud = provider == "azure-document-intelligence"
-    trust_source = (
-        ocr_repository / "src/OcrService.Infrastructure/Trust/EventTrust.cs"
-    )
+    trust_source = ocr_repository / "src/OcrService.Infrastructure/Trust/EventTrust.cs"
     if not trust_source.is_file():
         raise RuntimeError(
             "Integration-only ACL source build requires sibling ocr-service; standalone Paperless does not",
@@ -258,6 +265,7 @@ def main():
 if __name__ == "__main__":
     try:
         from operation_lock import locked
+
         with locked(dev.STATE, dev.REPO):
             main()
     except RuntimeError as error:

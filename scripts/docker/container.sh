@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 export PYTHONDONTWRITEBYTECODE=1
-exec python3 "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/container.py" "$@"
+exec python3 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/container.py" "$@"

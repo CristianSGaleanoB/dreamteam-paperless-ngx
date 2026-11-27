@@ -82,6 +82,7 @@ INT32 = (-(2**31), 2**31 - 1)
 
 class ContractError(Exception):
     """Expose a stable synthetic contract rejection code."""
+
     def __init__(self, code: str) -> None:
         """Retain only the stable validator failure code.
 
@@ -295,6 +296,7 @@ def _within_number_bounds(schema: dict[str, Any], value: Decimal) -> bool:
 
 class Catalog:
     """Validate the frozen synthetic event schemas locally without fetching remote references."""
+
     def __init__(self, directory: Path) -> None:
         """Load supported schema files and reject unsupported keywords or duplicate schema identifiers.
 
@@ -464,7 +466,6 @@ class Catalog:
 
 class DeliveryConflict(Exception):
     """Signal immutable intent, publication ownership or receipt conflicts requiring retained recovery."""
-    pass
 
 
 RECOVERABLE_HOLDS = frozenset(
@@ -475,6 +476,7 @@ RECOVERABLE_HOLDS = frozenset(
 @dataclass(frozen=True)
 class RecoveryAllowance:
     """Explicit finite recovery send allowance bound to the prior hold and revision."""
+
     operation_id: str
     revision: int
     starting_send_count: int
@@ -518,6 +520,7 @@ class RecoveryAllowance:
 @dataclass(frozen=True)
 class LocalSelection:
     """Result of checking conclusive no-publication eligibility for retained historical local selection."""
+
     selected: bool
     reason: str
     revision: int
@@ -608,6 +611,7 @@ def _metadata(attempt):
 
 class DeliveryStore:
     """Own durable Django intent, bounded publication reservations and immutable receipt primitives."""
+
     def __init__(self, catalog_directory, *, using="default"):
         """Load the retained synthetic catalog and bind one Django database alias.
 

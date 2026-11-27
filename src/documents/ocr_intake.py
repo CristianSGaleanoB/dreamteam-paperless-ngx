@@ -189,6 +189,7 @@ def allocate(task_id, input_doc, overrides):
 
 class G4ReceiptStore(OcrReceiptStore):
     """Bind authoritative intake receipts to an already admitted Django intake."""
+
     def register_intent(self, intent, *, route_revision):
         """Reject generic receipt-store intake admission.
 
@@ -265,6 +266,7 @@ class G4ReceiptStore(OcrReceiptStore):
 
 class G4Connector(OcrDeliveryCoordinator):
     """Use connector wire revision 3 for authoritative pre-document intake."""
+
     wire_version = 3
 
     def receive(self, request_id):
@@ -630,6 +632,7 @@ def materialize(intake, *, wait_for_result=True):
 
 class IntakeParser(MaterializedParser):
     """Expose materialized output while delegating ordinary parser lifecycle attributes."""
+
     def __getattr__(self, name):
         """Delegate only attributes not supplied by the materialized-result facade.
 
@@ -1059,6 +1062,7 @@ def intake_task(function):
     Args:
         function: Original callable whose arguments, result and exceptions remain in force.
     """
+
     @wraps(function)
     def guarded(self, input_doc, overrides=None):
         """Reuse terminal intake identity, fence original continuation and retain failures without automatic admitted-work fallback.

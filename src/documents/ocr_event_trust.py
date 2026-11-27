@@ -182,6 +182,7 @@ def _header_value(name: str, value) -> None:
 @dataclass(frozen=True)
 class TrustKey:
     """Approved public verification key and its principal/environment/type/validity constraints."""
+
     key_id: str
     principal: str
     environment: str
@@ -291,6 +292,7 @@ class KeyRegistry:
 
 class EventSigner:
     """Create detached ES256 sidecars from a restricted private key without rewriting event bytes."""
+
     def __init__(
         self,
         private_key_path: Path | str,
@@ -387,6 +389,7 @@ class EventSigner:
 
 class EventVerifier:
     """Verify exact detached origin against the local pinned public-key registry."""
+
     def __init__(self, registry: KeyRegistry, *, environment: str, consumer: str):
         """Bind approved registry, expected trust environment and intended consumer.
 

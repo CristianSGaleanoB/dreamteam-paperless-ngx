@@ -1,4 +1,4 @@
 #!/bin/sh
 # Compatibility entry point; use scripts/docker/ for new automation.
 set -eu
-exec "$(CDPATH= cd -- "$(dirname -- "$0")/../docker" && pwd)/build.sh" "$@"
+exec "$(CDPATH='' cd -- "$(dirname -- "$0")/../docker" && pwd)/build.sh" "$@"

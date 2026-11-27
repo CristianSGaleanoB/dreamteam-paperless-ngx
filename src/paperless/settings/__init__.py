@@ -957,7 +957,10 @@ OCR_SERVICE_MICROSERVICE = get_bool_from_env("OCR_SERVICE_MICROSERVICE", "false"
 OCR_SERVICE_PROFILE = os.getenv("PAPERLESS_OCR_SERVICE_PROFILE", "i7-synthetic")
 # This non-secret policy identity binds optional Azure intent; it does not select
 # the provider for every document or supply an Azure endpoint/credential to Django.
-OCR_SERVICE_CLOUD_POLICY_DIGEST = os.getenv("PAPERLESS_OCR_SERVICE_CLOUD_POLICY_DIGEST", "")
+OCR_SERVICE_CLOUD_POLICY_DIGEST = os.getenv(
+    "PAPERLESS_OCR_SERVICE_CLOUD_POLICY_DIGEST",
+    "",
+)
 OCR_GENERAL_MAXIMUM_INPUT_BYTES = get_int_from_env(
     "PAPERLESS_OCR_GENERAL_MAXIMUM_INPUT_BYTES",
     20 * 1024 * 1024,

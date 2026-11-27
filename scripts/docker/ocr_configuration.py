@@ -1,9 +1,9 @@
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 
 def load(name, path):
@@ -23,7 +23,8 @@ def read_binding(repository, state):
     provider = ocr.selected_provider()
     local_manifest = state / "build/multiformat-manifest.json"
     local_pin = ocr.example(state / "build/deployment-pins.env").get(
-        "SD6_MULTIFORMAT_MANIFEST_SHA256", "",
+        "SD6_MULTIFORMAT_MANIFEST_SHA256",
+        "",
     )
     if (
         local_manifest.is_symlink()

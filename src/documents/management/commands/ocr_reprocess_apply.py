@@ -12,6 +12,7 @@ from documents.tasks import update_document_content_maybe_archive_file
 
 class Command(BaseCommand):
     """Run the existing receipt-bound original reprocess task and require final applied state."""
+
     def add_arguments(self, parser):
         """Declare the existing command's bounded identity, evidence and operation arguments.
 

@@ -72,6 +72,7 @@ class ArtifactError(Exception):
 @dataclass(frozen=True)
 class SweepResult:
     """Describe one request namespace as deleted, retained or quarantined with a safe reason."""
+
     request_id: str
     outcome: str  # deleted | retained | quarantined
     reason: str | None
@@ -160,6 +161,7 @@ def _ensure_dir(path: Path, mode: int) -> None:
 
 class ArtifactVolume:
     """Own legacy artifact namespaces, staged input, obligation holds and proof-gated cleanup."""
+
     def __init__(self, root: Path | str):
         """Require an existing absolute shared artifact root without creating runtime storage implicitly.
 

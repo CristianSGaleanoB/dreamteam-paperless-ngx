@@ -21,6 +21,7 @@ from documents.ocr_transport import ValkeyTransport
 
 class Command(BaseCommand):
     """Run the retained explicitly isolated synthetic Python publisher/receipt bridge."""
+
     def add_arguments(self, parser):
         """Declare one-iteration and optional stable request selection for the isolated bridge.
 
