@@ -3,32 +3,61 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 
 namespace PaperlessAcl.Service.Endpoints;
 
-public static class G5ReprocessEndpoints
+/// <summary>Protected HTTPS JSON entries for authoritative intake/reprocess exchange and receipt materialization.</summary>
+public static class OcrReprocessEndpoints
 {
-    public static void MapG5Reprocess(this WebApplication app, bool enabled)
+    /// <summary>Maps the separately enabled existing-document connector route.</summary>
+    /// <param name="app">Existing host whose separately gated OCR routes are mapped.</param>
+    /// <param name="enabled">Explicit capability gate for this endpoint group.</param>
+    public static void MapOcrReprocessing(this WebApplication app, bool enabled)
     {
-        if (enabled) app.MapPost("/api/ocr/g5/reprocess", ExecuteAsync).RequireAuthorization(G5ConnectorAuthentication.Policy);
+        if (enabled) app.MapPost("/api/ocr/g5/reprocess", ExecuteAsync).RequireAuthorization(OcrConnectorAuthentication.Policy);
     }
 
+    /// <summary>Maps the separately enabled intake connector route.</summary>
+    /// <param name="app">Existing host whose separately gated OCR routes are mapped.</param>
+    /// <param name="enabled">Explicit capability gate for this endpoint group.</param>
     public static void MapG4Intake(this WebApplication app, bool enabled)
     {
-        if (enabled) app.MapPost("/api/ocr/g5/intake", ExecuteIntakeAsync).RequireAuthorization(G5ConnectorAuthentication.Policy);
+        if (enabled) app.MapPost("/api/ocr/g5/intake", ExecuteIntakeAsync).RequireAuthorization(OcrConnectorAuthentication.Policy);
     }
 
-    private static Task<IResult> ExecuteIntakeAsync(HttpContext context, G5Reprocess reprocess,
-        IOptionsMonitor<G5ReprocessOptions> options, ILogger<G5Reprocess> logger, CancellationToken ct)
+    /// <summary>Uses named intake limits for an authoritative intake connector operation.</summary>
+    /// <param name="context">Authenticated HTTP request context and bounded response destination.</param>
+    /// <param name="reprocess">Authoritative connector and receipt materialization service.</param>
+    /// <param name="options">Named authoritative connector enablement and finite request/execution limits.</param>
+    /// <param name="logger">Structured logger used for payload-free processing and failure observations.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the bounded HTTP status or JSON response described by this endpoint.</returns>
+    private static Task<IResult> ExecuteIntakeAsync(HttpContext context, OcrReprocessingService reprocess,
+        IOptionsMonitor<OcrReprocessOptions> options, ILogger<OcrReprocessingService> logger, CancellationToken ct)
         => Execute(context, reprocess, options.Get("intake"), true, logger, ct);
 
-    private static Task<IResult> ExecuteAsync(HttpContext context, G5Reprocess reprocess,
-        IOptions<G5ReprocessOptions> options, ILogger<G5Reprocess> logger, CancellationToken ct)
+    /// <summary>Uses existing-document limits for an authoritative reprocess connector operation.</summary>
+    /// <param name="context">Authenticated HTTP request context and bounded response destination.</param>
+    /// <param name="reprocess">Authoritative connector and receipt materialization service.</param>
+    /// <param name="options">Named authoritative connector enablement and finite request/execution limits.</param>
+    /// <param name="logger">Structured logger used for payload-free processing and failure observations.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the bounded HTTP status or JSON response described by this endpoint.</returns>
+    private static Task<IResult> ExecuteAsync(HttpContext context, OcrReprocessingService reprocess,
+        IOptions<OcrReprocessOptions> options, ILogger<OcrReprocessingService> logger, CancellationToken ct)
         => Execute(context, reprocess, options.Value, false, logger, ct);
 
-    private static async Task<IResult> Execute(HttpContext context, G5Reprocess reprocess,
-        G5ReprocessOptions options, bool intake, ILogger<G5Reprocess> logger, CancellationToken ct)
+    /// <summary>Enforces exact operation fields, correlation header, finite execution and response bounds before returning receipt-bound evidence.</summary>
+    /// <param name="context">Authenticated HTTP request context and bounded response destination.</param>
+    /// <param name="reprocess">Authoritative connector and receipt materialization service.</param>
+    /// <param name="options">Named authoritative connector enablement and finite request/execution limits.</param>
+    /// <param name="logger">Structured logger used for payload-free processing and failure observations.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <param name="intake">Whether the operation targets pre-document intake rather than an existing document.</param>
+    /// <returns>A task yielding the bounded HTTP status or JSON response described by this endpoint.</returns>
+    private static async Task<IResult> Execute(HttpContext context, OcrReprocessingService reprocess,
+        OcrReprocessOptions options, bool intake, ILogger<OcrReprocessingService> logger, CancellationToken ct)
     {
         var name = "unknown";
         var stage = "envelope";
@@ -60,7 +89,7 @@ public static class G5ReprocessEndpoints
             if (names.Length != allowed.Length || names.Distinct(StringComparer.Ordinal).Count() != allowed.Length ||
                 names.Any(name => !allowed.Contains(name, StringComparer.Ordinal)))
                 return Reject("REPROCESS_REQUEST");
-            var request = root.Deserialize<G5ReprocessRequest>(G5ConnectorJson.Options);
+            var request = root.Deserialize<OcrReprocessRequest>(OcrConnectorJson.Options);
             requestId = SafeIdentity(request?.Intent?.Context?.RequestId);
             correlationId = SafeIdentity(request?.Intent?.Context?.CorrelationId);
             stage = "correlation";
@@ -73,11 +102,11 @@ public static class G5ReprocessEndpoints
                 ? await reprocess.ExecuteIntakeAsync(request, context.User.FindFirst("azp")!.Value, operation.Token)
                 : await reprocess.ExecuteAsync(request, context.User.FindFirst("azp")!.Value, operation.Token);
             stage = "response";
-            var raw = JsonSerializer.SerializeToUtf8Bytes(result, G5ConnectorJson.Options);
+            var raw = JsonSerializer.SerializeToUtf8Bytes(result, OcrConnectorJson.Options);
             responseBytes = raw.Length;
             if (raw.Length > options.MaximumResponseBytes) throw new ContractException("MATERIALIZATION_RESPONSE_LIMIT");
             operation.Token.ThrowIfCancellationRequested();
-            if (result is G5MaterializedResponse materialized)
+            if (result is OcrMaterializedResponse materialized)
             {
                 var value = materialized.Result;
                 var text = Encoding.UTF8.GetBytes(value.Text);
@@ -85,7 +114,7 @@ public static class G5ReprocessEndpoints
                     requestId, correlationId, value.ReceiptId, value.Text.Length, text.Length,
                     Convert.ToHexStringLower(SHA256.HashData(text)), value.WorkingArchive?.Length);
             }
-            else if (result is G5FailedResponse failed)
+            else if (result is OcrFailedResponse failed)
             {
                 logger.LogWarning("G5 terminal failure: RequestId={RequestId} CorrelationId={CorrelationId} ReceiptId={ReceiptId} Category={Category} SafeCode={SafeCode} Retryable={Retryable}",
                     requestId, correlationId, failed.Failure.ReceiptId, failed.Failure.Category,
@@ -99,6 +128,7 @@ public static class G5ReprocessEndpoints
         catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException)
         { return Reject("REPROCESS_REQUEST"); }
 
+        // Returns and logs a bounded safe rejection with operation-stage identity only.
         IResult Reject(string code, int status = StatusCodes.Status400BadRequest)
         {
             logger.LogWarning("G5 connector rejected: Operation={Operation} Stage={Stage} Status={Status} SafeCode={SafeCode} RequestId={RequestId} CorrelationId={CorrelationId} ResponseBytes={ResponseBytes} MaximumResponseBytes={MaximumResponseBytes}",
@@ -107,6 +137,9 @@ public static class G5ReprocessEndpoints
         }
     }
 
+    /// <summary>Returns a canonical GUID or the fixed invalid marker for safe structured diagnostics.</summary>
+    /// <param name="value">Supplied request identity to validate for safe diagnostic logging.</param>
+    /// <returns>A canonical GUID or the fixed invalid diagnostic marker.</returns>
     private static string SafeIdentity(string? value) => Guid.TryParseExact(value, "D", out var id) && id.ToString() == value
         ? value : "invalid";
 }

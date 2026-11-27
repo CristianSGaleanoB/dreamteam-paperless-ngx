@@ -5,13 +5,18 @@ using PaperlessAcl.Ocr.Models.Legacy;
 
 namespace PaperlessAcl.Service.Endpoints;
 
+/// <summary>Separately enabled historical v1 processing/status routes plus static host health responses.</summary>
 public static class OcrEndpoints
 {
+    /// <summary>Case-insensitive JSON options retained for historical multipart fields.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
     };
 
+    /// <summary>Maps historical process/status routes conditionally and static live/ready responses unconditionally.</summary>
+    /// <param name="app">Existing host whose separately gated OCR routes are mapped.</param>
+    /// <param name="historicalEnabled">Whether retained historical processing/status routes should be mapped.</param>
     public static void MapOcrEndpoints(this WebApplication app, bool historicalEnabled = true)
     {
         if (historicalEnabled)
@@ -23,6 +28,11 @@ public static class OcrEndpoints
         app.MapGet("/health/ready", () => Results.Ok(new { status = "Ready" }));
     }
 
+    /// <summary>Reads historical multipart document/config/file fields and delegates to the retained v1 adapter.</summary>
+    /// <param name="request">Historical multipart HTTP request containing legacy document, configuration and optional input file fields.</param>
+    /// <param name="adapter">Retained historical v1 ACL adapter.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the bounded HTTP status or JSON response described by this endpoint.</returns>
     private static async Task<IResult> ProcessAsync(
         HttpRequest request,
         IOcrAclAdapter adapter,
@@ -75,6 +85,11 @@ public static class OcrEndpoints
         return Results.Ok(result);
     }
 
+    /// <summary>Returns historical local job status or not-found without using it as active OCR result authority.</summary>
+    /// <param name="jobId">Historical ACL job identity; distinct from active request/generation identity.</param>
+    /// <param name="statusClient">Historical read-only local job-status adapter.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the bounded HTTP status or JSON response described by this endpoint.</returns>
     private static async Task<IResult> GetJobStatusAsync(
         Guid jobId,
         IOcrStatusClient statusClient,

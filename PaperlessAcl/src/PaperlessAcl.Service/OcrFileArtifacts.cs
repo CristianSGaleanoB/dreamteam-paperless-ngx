@@ -1,7 +1,8 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using PaperlessAcl.Contracts;
-using PaperlessAcl.Ocr.Infrastructure.G5;
+using PaperlessAcl.Ocr.Infrastructure.Events;
 using PaperlessAcl.Ocr.Comparison;
 using PaperlessAcl.Ocr.Mapping;
 
@@ -9,14 +10,30 @@ namespace PaperlessAcl.Service;
 
 /// <summary>Read-only I4 access under the monolith's durable obligation hold.
 /// Receipt-only operation neither releases that obligation nor applies or deletes outputs.</summary>
-public sealed class G5FileArtifacts(IOptions<G5RuntimeOptions> settings, G5Contracts contracts) : IG5ConnectorArtifacts, IComparisonArtifacts, IG5MaterializationArtifacts
+/// <param name="settings">Active connector shared-volume root and finite artifact access limits.</param>
+/// <param name="contracts">Validated event-contract boundary.</param>
+public sealed class OcrFileArtifacts(IOptions<OcrConnectorOptions> settings, OcrEventContracts contracts) : IOcrConnectorArtifacts, IComparisonArtifacts, IOcrMaterializationArtifacts
 {
-    public Task<byte[]> ReadAsync(G5Intent intent, JsonElement descriptor, string role, CancellationToken ct)
+    /// <summary>Reads a role-bound held artifact for comparison or receipt materialization.</summary>
+    /// <param name="intent">Django-owned stable context, options and held input reference.</param>
+    /// <param name="descriptor">Digest-bound artifact descriptor to validate against stored bytes.</param>
+    /// <param name="role">Artifact role allowed by this boundary.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
+    public Task<byte[]> ReadAsync(OcrIntent intent, JsonElement descriptor, string role, CancellationToken ct)
         => Read(intent, descriptor, role, ct);
 
-    public Task<byte[]> ReadInputAsync(G5Intent intent, CancellationToken ct) => Read(intent, intent.Input, "processing_input", ct);
+    /// <summary>Reads the original staged processing input under Django's durable obligation.</summary>
+    /// <param name="intent">Django-owned stable context, options and held input reference.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
+    public Task<byte[]> ReadInputAsync(OcrIntent intent, CancellationToken ct) => Read(intent, intent.Input, "processing_input", ct);
 
-    public async Task ValidateOutcomeAsync(G5Intent intent, string outcome, CancellationToken ct)
+    /// <summary>Verifies successful artifact-backed text/archive outputs without releasing holds or applying document state.</summary>
+    /// <param name="intent">Django-owned stable context, options and held input reference.</param>
+    /// <param name="outcome">Retained terminal envelope asserted by the committed receipt.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    public async Task ValidateOutcomeAsync(OcrIntent intent, string outcome, CancellationToken ct)
     {
         using var parsed = JsonDocument.Parse(outcome);
         var e = parsed.RootElement;
@@ -29,18 +46,24 @@ public sealed class G5FileArtifacts(IOptions<G5RuntimeOptions> settings, G5Contr
             await Read(intent, payload.GetProperty("archive").GetProperty("artifact"), "working_archive", ct);
     }
 
-    private async Task<byte[]> Read(G5Intent intent, JsonElement descriptor, string role, CancellationToken ct)
+    /// <summary>Requires an open namespace, live ACL obligation, canonical path identity and matching bounded artifact bytes.</summary>
+    /// <param name="intent">Django-owned stable context, options and held input reference.</param>
+    /// <param name="descriptor">Digest-bound artifact descriptor to validate against stored bytes.</param>
+    /// <param name="role">Artifact role allowed by this boundary.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
+    private async Task<byte[]> Read(OcrIntent intent, JsonElement descriptor, string role, CancellationToken ct)
     {
         try
         {
             using var snapshot = JsonDocument.Parse(intent.Snapshot);
-            var general = G5Contracts.IsGeneralSnapshot(snapshot.RootElement) || G5RequestPreparation.IsGeneralOptions(snapshot.RootElement);
-            var schema = G5Contracts.SchemaId;
+            var general = OcrEventContracts.IsGeneralSnapshot(snapshot.RootElement) || OcrRequestMapper.IsGeneralOptions(snapshot.RootElement);
+            var schema = OcrEventContracts.SchemaId;
             if (general)
             {
-                var resolved = new G5RequestPreparation(contracts).ResolveSnapshot(intent.Snapshot);
+                var resolved = new OcrRequestMapper(contracts).ResolveSnapshot(intent.Snapshot);
                 using var canonicalSnapshot = JsonDocument.Parse(resolved.CanonicalJson);
-                schema = G5Contracts.SchemaForSnapshot(canonicalSnapshot.RootElement);
+                schema = OcrEventContracts.SchemaForSnapshot(canonicalSnapshot.RootElement);
             }
             var request = CanonicalId(intent.Context.RequestId);
             var id = CanonicalId(descriptor.GetProperty("artifact_id").GetString()!);
@@ -81,6 +104,9 @@ public sealed class G5FileArtifacts(IOptions<G5RuntimeOptions> settings, G5Contr
         { throw new ContractException("ARTIFACT_SHAPE"); }
     }
 
+    /// <summary>Requires the canonical lowercase GUID path representation.</summary>
+    /// <param name="value">Supplied identifier that must have the canonical lowercase hyphenated GUID spelling.</param>
+    /// <returns>The canonical lowercase hyphenated GUID representation, or an exception for invalid identity.</returns>
     private static string CanonicalId(string value) => Guid.TryParseExact(value, "D", out var id) && id.ToString() == value
         ? value : throw new ContractException("ARTIFACT_IDENTITY");
 }

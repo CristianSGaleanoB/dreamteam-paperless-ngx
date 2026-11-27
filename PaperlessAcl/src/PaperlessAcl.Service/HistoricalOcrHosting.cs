@@ -9,8 +9,14 @@ using StackExchange.Redis;
 
 namespace PaperlessAcl.Service;
 
+/// <summary>Separately composes retained v1 mock/Streams/job-store/claim-check adapters when historical hosting is enabled.</summary>
 public static class HistoricalOcrHosting
 {
+    /// <summary>Validates historical options and registers their explicit backends; returning null excludes historical processing/status routes.</summary>
+    /// <param name="services">Existing dependency-injection collection to extend within the selected capability.</param>
+    /// <param name="configuration">Host configuration read without changing deployment settings.</param>
+    /// <param name="environment">Expected trust environment.</param>
+    /// <returns>Validated historical options, or null when historical hosting is explicitly disabled.</returns>
     public static AclOptions? AddHistoricalOcr(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         if (!configuration.GetValue("Acl:Historical:Enabled", true)) return null;

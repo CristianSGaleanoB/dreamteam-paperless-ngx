@@ -5,18 +5,35 @@ using PaperlessAcl.Contracts;
 
 namespace PaperlessAcl.Ocr.Infrastructure.EventIntegration;
 
-public enum ReceiptDisposition { Recorded, Duplicate, Quarantined }
+/// <summary>Disposition of the isolated historical file-journal exchange.</summary>
+public enum ReceiptDisposition {
+    /// <summary>A new matching journal receipt or processing record was saved.</summary>
+    Recorded,
+    /// <summary>The same journaled identity was reused.</summary>
+    Duplicate,
+    /// <summary>Safe conflicting/malformed-delivery evidence was saved before acknowledgement.</summary>
+    Quarantined }
 
 /// <summary>Asynchronous transport-only coordinator in the existing ACL project.
 /// It has no document model, canonical writer, callback or HTTP endpoint.</summary>
+/// <param name="contracts">Validated event-contract boundary.</param>
+/// <param name="streams">Streams transport used for append and acknowledgement.</param>
+/// <param name="journal">Private isolated synthetic integration journal; not canonical document storage.</param>
+/// <param name="isolated">Whether the caller explicitly declares isolated transport-test execution.</param>
 public sealed class EventExchange(
     EventContracts contracts, IEventStreams streams, FileEventJournal journal, bool isolated)
 {
+    /// <summary>Bounded synthetic envelope publisher; it does not publish active G5 processing outcomes.</summary>
     private readonly EventPublisher publisher = new(streams, contracts);
+    /// <summary>Rejects use outside the explicitly isolated transport-test scope.</summary>
     private void RequireIsolation()
     {
         if (!isolated) throw new ContractException("ISOLATION_REQUIRED");
     }
+    /// <summary>Persists a synthetic request intent before attempting transport publication.</summary>
+    /// <param name="request">Validated request envelope to process.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding confirmed, rejected or uncertain synthetic publication knowledge.</returns>
     public async Task<Publication> SubmitAsync(OcrEvent request, CancellationToken ct = default)
     {
         RequireIsolation();
@@ -34,6 +51,8 @@ public sealed class EventExchange(
         return await publisher.PublishAsync(IntegrationStreams.Requests, raw, ct);
     }
 
+    /// <summary>Re-publishes exact retained synthetic request bytes from the file journal.</summary>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     public async Task ReplayRequestsAsync(CancellationToken ct = default)
     {
         RequireIsolation();
@@ -42,6 +61,12 @@ public sealed class EventExchange(
                 await publisher.PublishAsync(IntegrationStreams.Requests, record.GetProperty("Body").GetString()!, ct);
     }
 
+    /// <summary>Validates isolated synthetic input, journals a bound result before ACK and reuses it on duplicates.</summary>
+    /// <param name="delivery">Observed stream delivery to consume or quarantine.</param>
+    /// <param name="group">Consumer group owning the entry.</param>
+    /// <param name="processor">Isolated synthetic request processor whose validated result is journaled before acknowledgement.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the isolated journal exchange receipt, duplicate or quarantine disposition.</returns>
     public async Task<ReceiptDisposition> ReceiveRequestAsync(StreamDelivery delivery,
         string group, Func<OcrEvent, CancellationToken, Task<OcrEvent>> processor, CancellationToken ct = default)
     {
@@ -97,6 +122,8 @@ public sealed class EventExchange(
         return duplicate ? ReceiptDisposition.Duplicate : ReceiptDisposition.Recorded;
     }
 
+    /// <summary>Re-publishes exact processed synthetic outcomes retained by the journal.</summary>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     public async Task ReplayOutcomesAsync(CancellationToken ct = default)
     {
         RequireIsolation();
@@ -105,6 +132,11 @@ public sealed class EventExchange(
                 await publisher.PublishAsync(IntegrationStreams.Outcomes, record.GetProperty("Body").GetString()!, ct);
     }
 
+    /// <summary>Validates the synthetic outcome against journaled intent and saves a receipt before ACK.</summary>
+    /// <param name="delivery">Observed stream delivery to consume or quarantine.</param>
+    /// <param name="group">Consumer group owning the entry.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the isolated journal exchange receipt, duplicate or quarantine disposition.</returns>
     public async Task<ReceiptDisposition> ReceiveOutcomeAsync(StreamDelivery delivery, string group, CancellationToken ct = default)
     {
         RequireIsolation();
@@ -129,6 +161,10 @@ public sealed class EventExchange(
         catch (ContractException ex) { return await Quarantine(delivery, IntegrationStreams.Outcomes, group, ex.Code, ct); }
     }
 
+    /// <summary>Locks and journals an immutable event fingerprint, rejecting conflicting ID reuse.</summary>
+    /// <param name="value">Validated synthetic event bound to its canonical fingerprint.</param>
+    /// <param name="fingerprint">Canonical envelope digest used to detect identity reuse.</param>
+    /// <returns>True when the isolated event ID has the same retained fingerprint.</returns>
     private bool RecordEventIdentity(OcrEvent value, string fingerprint)
     {
         using var owner = journal.Acquire("event-owner:" + value.EventId);
@@ -140,6 +176,13 @@ public sealed class EventExchange(
         return true;
     }
 
+    /// <summary>Journals only digest and safe reason before acknowledging a rejected synthetic delivery.</summary>
+    /// <param name="delivery">Observed stream delivery to consume or quarantine.</param>
+    /// <param name="stream">Exact isolated integration stream identity.</param>
+    /// <param name="group">Consumer group owning the entry.</param>
+    /// <param name="reason">Safe rejection code without event content.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding the isolated journal exchange receipt, duplicate or quarantine disposition.</returns>
     private async Task<ReceiptDisposition> Quarantine(StreamDelivery delivery, string stream,
         string group, string reason, CancellationToken ct)
     {
