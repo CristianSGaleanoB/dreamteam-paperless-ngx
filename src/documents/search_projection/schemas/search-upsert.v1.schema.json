@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/contracts/search/v1/search-upsert.v1.schema.json",
+  "title": "search-upsert v1 — review draft",
+  "description": "Broker-neutral review draft. IDs and revisions in an UPSERT envelope and payload must match; standard JSON Schema cannot compare instance fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "search.document-upsert.v1"
+    },
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "rootDocumentId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payload": {
+      "$ref": "search-document.v1.schema.json"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "rootDocumentId",
+    "revision",
+    "occurredAt",
+    "correlationId",
+    "payload"
+  ]
+}

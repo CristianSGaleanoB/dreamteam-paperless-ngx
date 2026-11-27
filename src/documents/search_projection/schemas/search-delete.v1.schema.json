@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/contracts/search/v1/search-delete.v1.schema.json",
+  "title": "search-delete v1 \u2014 review draft",
+  "description": "Broker-neutral review draft. DELETE carries root identity and revision without document payload.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "search.document-delete.v1"
+    },
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "rootDocumentId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "rootDocumentId",
+    "revision",
+    "occurredAt",
+    "correlationId"
+  ]
+}

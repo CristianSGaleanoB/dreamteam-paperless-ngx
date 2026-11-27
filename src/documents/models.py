@@ -28,6 +28,7 @@ from django_softdelete.models import SoftDeleteModel
 
 from documents import ocr_coordination_models
 from documents import ocr_delivery_models
+from documents import search_projection_models
 from documents.data_models import DocumentSource
 from documents.ocr_writer_hooks import DeletedDocumentManager
 from documents.ocr_writer_hooks import DocumentManager
@@ -40,6 +41,8 @@ OcrDeliveryReceipt = ocr_delivery_models.OcrDeliveryReceipt
 OcrMutationTarget = ocr_coordination_models.OcrMutationTarget
 OcrMutation = ocr_coordination_models.OcrMutation
 OcrApplication = ocr_coordination_models.OcrApplication
+SearchProjectionEvent = search_projection_models.SearchProjectionEvent
+SearchProjectionRoot = search_projection_models.SearchProjectionRoot
 
 
 class ModelWithOwner(models.Model):

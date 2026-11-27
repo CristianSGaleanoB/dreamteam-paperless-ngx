@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/contracts/search/v1/search-document.v1.schema.json",
+  "title": "SearchDocument v1 — review draft",
+  "description": "Full replacement snapshot of a root document; all fields are required. example.invalid is a schema identifier, not a network endpoint.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "rootDocumentId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807,
+      "description": "Positive Paperless root ID, consistent with the query API."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807,
+      "description": "Proposed positive per-root projection revision, not legacy modified or version_index."
+    },
+    "effectiveContentVersionId": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "ID of the effective historical version, or null if the root supplies its own content."
+    },
+    "effectiveContentVersionIndex": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Effective version index if known; null when absent, including unnumbered versions."
+    },
+    "title": {
+      "type": "string"
+    },
+    "effectiveContent": {
+      "type": "string",
+      "description": "Effective plain text, including the empty string."
+    },
+    "originalFilename": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null if absent; empty string is preserved separately and is not indexed by the legacy backend."
+    },
+    "checksum": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "correspondent": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null if no related value; empty string is distinct if present."
+    },
+    "documentType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null if no related value; empty string is distinct if present."
+    },
+    "storagePath": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null if no related value; empty string is distinct if present."
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "user"
+        ]
+      }
+    },
+    "customFields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ]
+      }
+    },
+    "archiveSerialNumber": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pageCount": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "numNotes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807
+    },
+    "created": {
+      "type": "string",
+      "format": "date"
+    },
+    "modified": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 32,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?([Zz]|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 instant with at most six fractional digits, normalized and validated within UTC years 0001–9999."
+    },
+    "added": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 32,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?([Zz]|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 instant with at most six fractional digits, normalized and validated within UTC years 0001–9999."
+    }
+  },
+  "required": [
+    "rootDocumentId",
+    "revision",
+    "effectiveContentVersionId",
+    "effectiveContentVersionIndex",
+    "title",
+    "effectiveContent",
+    "originalFilename",
+    "checksum",
+    "correspondent",
+    "documentType",
+    "storagePath",
+    "tags",
+    "notes",
+    "customFields",
+    "archiveSerialNumber",
+    "pageCount",
+    "numNotes",
+    "created",
+    "modified",
+    "added"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "effectiveContentVersionId": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "effectiveContentVersionId"
+        ]
+      },
+      "then": {
+        "properties": {
+          "effectiveContentVersionIndex": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
