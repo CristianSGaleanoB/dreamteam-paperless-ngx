@@ -89,7 +89,7 @@ def _projection(doc: Document, revision: int) -> dict:
         "tags": [tag.name for tag in doc.tags.all()],
         "notes": notes,
         "customFields": [
-            {"name": item.field.name, "value": str(item.value or "")}
+            {"name": item.field.name, "value": item.value_for_search or ""}
             for item in doc.custom_fields.all()
         ],
         "archiveSerialNumber": doc.archive_serial_number,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs
 from uuid import UUID
@@ -507,6 +508,46 @@ class TestCandidateBudget:
         assert "too many" in str(response.data["query"])
         assert edit.status_code == status.HTTP_400_BAD_REQUEST
         set_type_mock.assert_not_called()
+
+
+class TestTraversalLimits:
+    def test_hidden_candidates_do_not_count_against_the_budget(
+        self,
+        acl: FakeAcl,
+        settings: Settings,
+    ) -> None:
+        settings.SEARCH_ACL = replace(settings.SEARCH_ACL, maximum_candidates=2)
+        viewer = UserFactory.create()
+        viewer.user_permissions.add(Permission.objects.get(codename="view_document"))
+        hidden = DocumentFactory.create_batch(3, owner=UserFactory.create())
+        own = DocumentFactory.create(owner=viewer)
+        acl.pages = [[d.pk for d in hidden], [own.pk]]
+        client = APIClient()
+        client.force_authenticate(viewer)
+
+        response = client.get("/api/documents/", {"query": "invoice"})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert listed_ids(response) == [own.pk]
+
+    def test_a_traversal_over_its_total_time_is_a_503(
+        self,
+        acl: FakeAcl,
+        no_tantivy_ids,
+        admin_client: APIClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # The clock jumps past the limit once the first page has been requested.
+        monkeypatch.setattr(
+            "documents.search_acl.time",
+            SimpleNamespace(monotonic=lambda: 31.0 * len(acl.requests)),
+        )
+        acl.pages = [[DocumentFactory.create().pk], [DocumentFactory.create().pk]]
+
+        response = admin_client.get("/api/documents/", {"query": "invoice"})
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert len(acl.requests) == 1
 
 
 def broken_page(payload: object) -> httpx.Response:

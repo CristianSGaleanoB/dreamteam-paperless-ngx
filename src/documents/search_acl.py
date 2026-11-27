@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import ssl
+import time
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Final
@@ -26,6 +27,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import status
 from rest_framework.exceptions import APIException
 
+from documents.models import Document
 from documents.permissions import permitted_document_ids
 from documents.search import SearchHit
 from documents.search import SearchMode
@@ -43,6 +45,8 @@ _CLIENT_ID: Final = "paperless-django-search"
 _SCOPE: Final = "search.request"
 _PAGE_LIMIT: Final = 1000
 _MAXIMUM_RESPONSE_BYTES: Final = 1024 * 1024
+# Bounds a whole traversal; the configured timeout only bounds each operation.
+_TRAVERSAL_SECONDS: Final = 30
 # The 400 codes the user can fix by editing the query. Any other error, an
 # invalid cursor included, is a failure of the integration.
 # The ACL sends a generic message, so the user-facing text comes from the code.
@@ -102,11 +106,17 @@ def search_document_ids(
             "field": sort_field.upper(),
             "direction": "DESC" if sort_reverse else "ASC",
         }
-    candidates = _candidate_ids(config, request)
-    if user is None or not candidates:
-        return candidates
-    permitted = set(permitted_document_ids(user))
-    return [doc_id for doc_id in candidates if doc_id in permitted]
+    return _candidate_ids(config, request, user)
+
+
+def _permitted(user: User, doc_ids: list[int]) -> list[int]:
+    """The IDs of one page that the user may view, in the same order."""
+    allowed = set(
+        Document.objects.filter(pk__in=doc_ids)
+        .filter(pk__in=permitted_document_ids(user))
+        .values_list("pk", flat=True),
+    )
+    return [doc_id for doc_id in doc_ids if doc_id in allowed]
 
 
 def highlight_page(
@@ -138,9 +148,15 @@ def highlight_page(
 def _candidate_ids(
     config: SearchAclSettings,
     request: dict[str, Any],
+    user: User | None,
 ) -> list[int]:
-    """Every candidate of the traversal, in service order and without repeats."""
+    """The candidates ``user`` may view, in service order and without repeats.
+
+    Permissions are applied page by page, so the configured maximum only counts
+    documents the user can see and never reveals how many are hidden.
+    """
     correlation_id = str(uuid4())
+    deadline = time.monotonic() + _TRAVERSAL_SECONDS
     try:
         with httpx.Client(
             verify=ssl.create_default_context(cafile=config.ca_file),
@@ -149,10 +165,11 @@ def _candidate_ids(
             trust_env=False,
         ) as client:
             headers = {
-                "Authorization": f"Bearer {_access_token(client, config)}",
+                "Authorization": f"Bearer {_access_token(client, config, deadline)}",
                 "X-Correlation-Id": correlation_id,
             }
-            candidates: dict[int, None] = {}
+            seen: set[int] = set()
+            visible: list[int] = []
             cursor = None
             while True:
                 http_status, body = _post(
@@ -160,20 +177,22 @@ def _candidate_ids(
                     f"{config.url}/api/v1/search/candidates",
                     headers=headers,
                     json=request if cursor is None else request | {"cursor": cursor},
+                    deadline=deadline,
                 )
                 if http_status != status.HTTP_200_OK:
                     _raise_error(http_status, body)
                 page, cursor = _parse_page(body)
-                known = len(candidates)
-                candidates.update(dict.fromkeys(page))
-                if len(candidates) > config.maximum_candidates:
+                new = [i for i in dict.fromkeys(page) if i not in seen]
+                seen.update(new)
+                visible += new if user is None else _permitted(user, new)
+                if len(visible) > config.maximum_candidates:
                     raise SearchQueryError(
                         "The search matched too many documents. Refine the query.",
                     )
                 if cursor is None:
-                    return list(candidates)
+                    return visible
                 # Guarantees that the traversal ends
-                if len(candidates) == known:
+                if not new:
                     raise _DependencyFailure("pagination made no progress")
     except SearchQueryError:
         raise
@@ -194,10 +213,17 @@ def _post(
     client: httpx.Client,
     url: str,
     *,
+    deadline: float,
     headers: dict[str, str] | None = None,
     **kwargs: Any,
 ) -> tuple[int, bytes]:
-    """POST and read a response of bounded size."""
+    """POST and read a response of bounded size within the deadline."""
+
+    def check_deadline() -> None:
+        if time.monotonic() >= deadline:
+            raise _DependencyFailure("traversal deadline exceeded")
+
+    check_deadline()
     body = bytearray()
     with client.stream(
         "POST",
@@ -207,16 +233,22 @@ def _post(
         **kwargs,
     ) as response:
         for chunk in response.iter_raw():
+            check_deadline()
             body += chunk
             if len(body) > _MAXIMUM_RESPONSE_BYTES:
                 raise _DependencyFailure("response too large")
     return response.status_code, bytes(body)
 
 
-def _access_token(client: httpx.Client, config: SearchAclSettings) -> str:
+def _access_token(
+    client: httpx.Client,
+    config: SearchAclSettings,
+    deadline: float,
+) -> str:
     http_status, body = _post(
         client,
         f"{config.authority}/protocol/openid-connect/token",
+        deadline=deadline,
         data={
             "grant_type": "client_credentials",
             "client_id": _CLIENT_ID,
