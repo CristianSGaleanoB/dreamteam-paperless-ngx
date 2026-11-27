@@ -63,7 +63,9 @@ _CLIENT_ID: Final = "paperless-django-search"
 _SCOPE: Final = "search.request"
 _PAGE_LIMIT: Final = 1000
 _HIGHLIGHT_LIMIT: Final = 100
-_MAXIMUM_RESPONSE_BYTES: Final = 1024 * 1024
+# Above the ACL default of 4 MiB for Search responses, which highlights can reach,
+# plus the JSON escaping the ACL adds when it re-serializes them.
+_MAXIMUM_RESPONSE_BYTES: Final = 8 * 1024 * 1024
 # Bounds a whole operation; the configured timeout only bounds each request.
 _TRAVERSAL_SECONDS: Final = 30
 # The match marks a highlight may carry. The UI styles <b>.

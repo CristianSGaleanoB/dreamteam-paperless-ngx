@@ -641,7 +641,7 @@ FAILURES = {
     "repeated-cursor": broken_page(
         {"hits": [{"rootDocumentId": 1}], "hasMore": True, "nextCursor": "again"},
     ),
-    "oversized": broken_page(b" " * (1024 * 1024 + 1)),
+    "oversized": broken_page(b" " * (8 * 1024 * 1024 + 1)),
 }
 
 
@@ -769,6 +769,21 @@ def hit_of(response, index: int = 0) -> dict:
 
 
 class TestHighlights:
+    def test_a_large_highlight_response_is_not_a_failure(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        # The ACL accepts several MiB from Search, far more than a candidate page.
+        content = "invoice " * 200_000
+        document = DocumentFactory.create(content=content)
+        acl.pages = [[document.pk]]
+        acl.highlights = {document.pk: {"content": content}}
+
+        response = admin_client.get("/api/documents/", {"text": "invoice"})
+
+        assert response.status_code == status.HTTP_200_OK
+
     @pytest.mark.parametrize(
         ("param", "mode"),
         [("text", "TEXT"), ("title_search", "TITLE"), ("query", "ADVANCED")],
