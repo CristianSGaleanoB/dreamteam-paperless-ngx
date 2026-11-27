@@ -1,0 +1,1514 @@
+[
+  {
+    "id": "document-received-valid",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": true
+  },
+  {
+    "id": "ocr-completed-valid",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": true
+  },
+  {
+    "id": "ocr-failed-valid",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": true
+  },
+  {
+    "id": "document-received-valid-bad-event_version",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 2,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "document-received-valid-bad-correlation_id",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": null,
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "document-received-valid-bad-attempt_generation",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": true,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "document-received-valid-bad-operation",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "ingest",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "document-received-valid-bad-producer",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "untrusted",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "document-received-valid-bad-event_id",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "BAD",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "document-received-valid-unknown-field",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      },
+      "secret": "forbidden"
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-bad-event_version",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 2,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-bad-correlation_id",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": null,
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-bad-attempt_generation",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": true,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-bad-operation",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "ingest",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-bad-producer",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "untrusted",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-bad-event_id",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "BAD",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-completed-valid-unknown-field",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      },
+      "secret": "forbidden"
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-bad-event_version",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 2,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-bad-correlation_id",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": null,
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-bad-attempt_generation",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": true,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-bad-operation",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "ingest",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-bad-producer",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "untrusted",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-bad-event_id",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "BAD",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "ocr-failed-valid-unknown-field",
+    "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+    "instance": {
+      "event_type": "OcrFailed",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-failed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_failed",
+        "category": "processing_failed",
+        "safe_code": "SYNTHETIC_FAILURE",
+        "retryable": false
+      },
+      "secret": "forbidden"
+    },
+    "valid": false
+  },
+  {
+    "id": "completed-invalid-24",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": null,
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "completed-invalid-25",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": null
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "completed-invalid-26",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "applied",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "completed-missing-causation",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "text": {
+          "representation": "inline",
+          "value": ""
+        },
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "request-integral-floats",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1.0,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1.0,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1.0,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "processing_input",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": true
+  },
+  {
+    "id": "completed-missing-text",
+    "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+    "instance": {
+      "event_type": "OcrCompleted",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:ocr-completed:v1",
+      "event_id": "50000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "causation_id": "10000000-0000-4000-8000-000000000001",
+      "producer": "ocr-service",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "disposition": "processing_succeeded",
+        "processor_kind": "synthetic",
+        "engine_revision": "synthetic-v1",
+        "archive": {
+          "present": false
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "request-wrong-artifact-role",
+    "schema_id": "urn:sd6:ocr:document-received:v1",
+    "instance": {
+      "event_type": "DocumentReceived",
+      "event_version": 1,
+      "schema_id": "urn:sd6:ocr:document-received:v1",
+      "event_id": "10000000-0000-4000-8000-000000000001",
+      "request_id": "20000000-0000-4000-8000-000000000001",
+      "correlation_id": "30000000-0000-4000-8000-000000000001",
+      "producer": "paperless-acl",
+      "purpose": "transport_test",
+      "operation": "reprocess",
+      "target": {
+        "document_id": "17",
+        "document_version": "row:17:index:root"
+      },
+      "attempt_generation": 1,
+      "checksum": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "options_digest": "19631f86d8a9643413d81798a2a3be6c94f62dc23d86999d8884eda30c1314b5",
+      "profile": {
+        "id": "transport-synthetic",
+        "revision": 1,
+        "semantic_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "payload": {
+        "input": {
+          "artifact_id": "40000000-0000-4000-8000-000000000001",
+          "role": "text",
+          "media_type": "application/pdf",
+          "byte_length": 0,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "effective_options": {
+          "mode": "force",
+          "languages": [
+            "eng"
+          ],
+          "output_type": "pdf",
+          "pages": null,
+          "clean": "none",
+          "deskew": false,
+          "rotate": false,
+          "rotate_threshold": 12,
+          "image_dpi": null,
+          "max_image_pixels": null,
+          "color_conversion_strategy": "RGB",
+          "user_args": null
+        },
+        "required_outputs": {
+          "text": true,
+          "archive_intent": false
+        },
+        "deadline_seconds": 10
+      }
+    },
+    "valid": false
+  }
+]

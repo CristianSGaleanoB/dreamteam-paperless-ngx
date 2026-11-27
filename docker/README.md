@@ -235,3 +235,19 @@ records the completed restart, synthetic migration/rollback and Cloud offline ch
 their exact boundaries and the original installation's pending authorization.
 The workspace `run-kikiki-compose.sh` remains historical and unmodified; current
 repository entry points replace it operationally and never depend on `/tmp` overlays.
+
+## Public OCR contract resources
+
+Integrated onboarding mounts the canonical [OCR catalog](../contracts/ocr/README.md)
+from `contracts/ocr/`, read-only with automatic host-directory creation disabled.
+The ACL image copies the same catalog. Private `specs/` documentation is not a
+deployment prerequisite. Standalone Paperless still requires no OCR checkout.
+
+If integration previously stopped with `Missing bind source`, update the source
+and rerun `integrate.sh --ocr-state "$ocr_state"`, then `config.sh`, `build.sh`,
+`up-integrated.sh` and `status.sh` as documented. Existing private configuration,
+credentials and data must be retained. Integration refresh validates their
+integrity and does not generate a replacement credential.
+
+See the [contract deployment verification record](contract-deployment-verification.md)
+for scope, tests, candidate-source evidence and publication/recovery commands.

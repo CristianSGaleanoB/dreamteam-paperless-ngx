@@ -9,7 +9,7 @@ RUN dotnet publish paperless-ngx/PaperlessAcl/src/PaperlessAcl.Service/Paperless
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
-COPY paperless-ngx/specs/ocr-migration-design/contracts/ /app/canonical-contracts/
+COPY paperless-ngx/contracts/ocr/ /app/canonical-contracts/
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "PaperlessAcl.Service.dll"]

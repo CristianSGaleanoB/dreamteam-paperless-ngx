@@ -5,10 +5,9 @@
 !paperless-ngx/PaperlessAcl/Dockerfile
 !paperless-ngx/PaperlessAcl/src/
 !paperless-ngx/PaperlessAcl/src/**
-!paperless-ngx/specs/
-!paperless-ngx/specs/ocr-migration-design/
-!paperless-ngx/specs/ocr-migration-design/contracts/
-!paperless-ngx/specs/ocr-migration-design/contracts/**
+!paperless-ngx/contracts/
+!paperless-ngx/contracts/ocr/
+!paperless-ngx/contracts/ocr/**
 !ocr-service/
 !ocr-service/src/
 !ocr-service/src/OcrService.Infrastructure/

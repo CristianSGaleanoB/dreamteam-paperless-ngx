@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:definitions:v1",
+  "title": "OCR shared identity definitions v1",
+  "$comment": "Definitions library, not a complete event schema. Validate a selected $defs reference. Persisted-root definitions are not universal OCR target identities.",
+  "$defs": {
+    "canonical_uuid": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])",
+      "description": "Canonical lowercase hyphenated UUID text. UUID version and nil policy are not constrained by this scalar definition."
+    },
+    "request_id": {
+      "$ref": "#/$defs/canonical_uuid",
+      "description": "One intentional logical OCR request. Retain across retransmission; allocate a new identity for a new intentional operation. Stability requires runtime enforcement."
+    },
+    "event_id": {
+      "$ref": "#/$defs/canonical_uuid",
+      "description": "One immutable event. Retain on redelivery; a terminal outcome has its own event identity."
+    },
+    "correlation_id": {
+      "$ref": "#/$defs/canonical_uuid",
+      "description": "Propagated operation/workflow correlation, not an authorization or deduplication key."
+    },
+    "causation_id": {
+      "$ref": "#/$defs/canonical_uuid",
+      "description": "Identity of the causal event. Outcome binding to its request event and field requiredness belong to complete event contracts, not this scalar definition."
+    },
+    "sha256_digest": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "description": "Lowercase hexadecimal SHA-256 digest syntax. Does not prove hashing, integrity or authorization."
+    },
+    "processing_input_checksum": {
+      "type": "object",
+      "required": ["algorithm", "role", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": { "const": "sha256" },
+        "role": { "const": "processing_input" },
+        "digest": { "$ref": "#/$defs/sha256_digest" }
+      },
+      "description": "Digest of exact processing-input bytes, distinct from canonical-original byte identity."
+    },
+    "attempt_generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Positive generation within the family coordination domain, bounded for exact cross-language integer representation. Not a document version. Allocation, monotonicity and fencing require runtime enforcement."
+    },
+    "persisted_root_document_id": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*(?![\\s\\S])",
+      "description": "Positive decimal canonical root-row PK without leading zeros. Persisted-root scope only; never fabricate this identity for intake."
+    },
+    "persisted_root_document_version": {
+      "type": "string",
+      "pattern": "^row:[1-9][0-9]*:index:root(?![\\s\\S])",
+      "description": "Exact selected root row, not latest: row:<selected_pk>:index:root. Does not establish root membership, row existence or equality with a separate document ID. Child-version/intake representations require separate approval."
+    }
+  }
+}

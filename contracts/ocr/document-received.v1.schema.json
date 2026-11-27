@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:document-received:v1",
+  "title": "DocumentReceived v1 persisted-root reprocess contract",
+  "$ref": "urn:sd6:ocr:event-common:v1#/$defs/envelope",
+  "properties": {
+    "event_type": {
+      "const": "DocumentReceived"
+    },
+    "schema_id": {
+      "const": "urn:sd6:ocr:document-received:v1"
+    },
+    "producer": {
+      "const": "paperless-acl"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact_id": {
+              "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+            },
+            "role": {
+              "const": "processing_input"
+            },
+            "media_type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "byte_length": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "digest": {
+              "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+            }
+          },
+          "required": [
+            "artifact_id",
+            "role",
+            "media_type",
+            "byte_length",
+            "digest"
+          ],
+          "additionalProperties": false
+        },
+        "effective_options": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "auto",
+                "force",
+                "redo",
+                "off"
+              ]
+            },
+            "languages": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_+-]{0,31}$"
+              }
+            },
+            "output_type": {
+              "enum": [
+                "pdf",
+                "pdfa",
+                "pdfa-1",
+                "pdfa-2",
+                "pdfa-3"
+              ]
+            },
+            "pages": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "clean": {
+              "enum": [
+                "none",
+                "clean",
+                "clean-final"
+              ]
+            },
+            "deskew": {
+              "type": "boolean"
+            },
+            "rotate": {
+              "type": "boolean"
+            },
+            "rotate_threshold": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "image_dpi": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "max_image_pixels": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "color_conversion_strategy": {
+              "enum": [
+                "LeaveColorUnchanged",
+                "RGB",
+                "UseDeviceIndependentColor",
+                "Gray",
+                "CMYK"
+              ]
+            },
+            "user_args": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "mode",
+            "languages",
+            "output_type",
+            "pages",
+            "clean",
+            "deskew",
+            "rotate",
+            "rotate_threshold",
+            "image_dpi",
+            "max_image_pixels",
+            "color_conversion_strategy",
+            "user_args"
+          ],
+          "additionalProperties": false
+        },
+        "required_outputs": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "const": true
+            },
+            "archive_intent": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text",
+            "archive_intent"
+          ],
+          "additionalProperties": false
+        },
+        "deadline_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      },
+      "required": [
+        "input",
+        "effective_options",
+        "required_outputs",
+        "deadline_seconds"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

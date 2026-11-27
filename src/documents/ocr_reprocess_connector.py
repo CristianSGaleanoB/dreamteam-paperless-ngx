@@ -487,7 +487,7 @@ def application_connector():
     catalog = Path(
         os.environ.get(
             "PAPERLESS_OCR_BRIDGE_CATALOG",
-            Path(settings.BASE_DIR).parent / "specs/ocr-migration-design/contracts",
+            Path(settings.BASE_DIR).parent / "contracts/ocr",
         ),
     )
     store = OcrApplicationStore(catalog)

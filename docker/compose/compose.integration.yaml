@@ -20,7 +20,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: ../../specs/ocr-migration-design/contracts
+        source: ../../contracts/ocr
         target: /opt/ocr-contracts
         read_only: true
         bind: {create_host_path: false}

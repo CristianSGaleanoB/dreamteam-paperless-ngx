@@ -1,0 +1,59 @@
+{
+  "id": "general-document",
+  "revision": 2,
+  "options_schema": "urn:sd6:ocr:g5:v5#/$defs/options",
+  "digest_algorithm": "sha256-jcs/1",
+  "operations": [
+    "persisted_root_reprocess",
+    "task_backed_ingest"
+  ],
+  "input": {
+    "synthetic_allowlist_required": false,
+    "content_validation": "registered_media_validation_and_service_preparation",
+    "byte_limit": "configured",
+    "page_limit": "configured",
+    "media_types": [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+      "image/tiff",
+      "image/gif",
+      "image/bmp",
+      "image/webp",
+      "image/heic",
+      "text/plain",
+      "text/csv",
+      "application/csv",
+      "text/markdown",
+      "message/rfc822",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+      "application/vnd.oasis.opendocument.presentation",
+      "application/vnd.oasis.opendocument.spreadsheet",
+      "application/vnd.oasis.opendocument.text",
+      "application/vnd.oasis.opendocument.graphics",
+      "text/rtf"
+    ],
+    "preparation": "service_owned_extraction_conversion_or_ocr_preserving_original_identity",
+    "image_limits": "configured_decoded_pixels_and_frames"
+  },
+  "languages": "ordered_tesseract_language_identifiers_joined_with_plus",
+  "archive_intent": {
+    "true": "working_archive_required",
+    "false": "text_only_no_working_archive_published"
+  },
+  "ownership": {
+    "canonical_application": "monolith",
+    "archive_policy": "monolith"
+  },
+  "user_args": "unsupported",
+  "failures": "versioned_controlled_outcomes_without_automatic_legacy_replay",
+  "document_options": "caller_resolved_filename_timezone_and_mail_layout",
+  "extraction_evidence": "bound_date_metadata_source_and_rendition_page_semantics",
+  "digital_text": "never_force_tesseract_for_non_raster_text_extraction"
+}

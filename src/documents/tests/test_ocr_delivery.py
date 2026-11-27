@@ -24,7 +24,7 @@ from documents.ocr_delivery import DeliveryStore
 from documents.ocr_delivery_models import OcrDeliveryAttempt
 from documents.ocr_delivery_models import OcrDeliveryReceipt
 
-CATALOG = Path(__file__).resolve().parents[3] / "specs/ocr-migration-design/contracts"
+CATALOG = Path(__file__).resolve().parents[3] / "contracts/ocr"
 EVENTS = json.loads((CATALOG / "vectors/events.v1.json").read_text())
 REQUEST = EVENTS[0]["instance"]
 COMPLETED = next(

@@ -400,10 +400,15 @@ def claim():
 def config():
     check()
     model = json.loads(docker(*compose("config", "--format", "json")))
-    for service in model["services"].values():
+    for name, service in model["services"].items():
         for mount in service.get("volumes", []):
             if mount["type"] == "bind" and not Path(mount["source"]).exists():
-                raise RuntimeError("Missing bind source; configuration withheld")
+                raise RuntimeError(
+                    f"Missing bind source for service {name!r}: {mount['source']!r} "
+                    f"-> {mount['target']!r}; configuration withheld. "
+                    "Restore the required repository resource or provision the documented "
+                    "private input, then retry the same command; preserve existing private state.",
+                )
     sys.stdout.write("PASS: Paperless Compose and generated inputs\n")
     return model
 

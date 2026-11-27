@@ -23,7 +23,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>contracts\%(Filename)%(Extension)</Link>
     </Content>
-    <Content Include="..\..\..\specs\ocr-migration-design\contracts\**\*.json">
+    <Content Include="..\..\..\contracts\ocr\**\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>canonical-contracts\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Content>

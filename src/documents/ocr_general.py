@@ -65,7 +65,7 @@ def input_media_types(*, profile=None):
     catalog = Path(
         os.environ.get(
             "PAPERLESS_OCR_BRIDGE_CATALOG",
-            Path(settings.BASE_DIR).parent / "specs/ocr-migration-design/contracts",
+            Path(settings.BASE_DIR).parent / "contracts/ocr",
         ),
     )
     try:
