@@ -1,0 +1,69 @@
+{
+  "engine_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "request": {
+    "event_type": "DocumentReceived",
+    "event_version": 4,
+    "schema_id": "urn:sd6:ocr:g5:v3",
+    "event_id": "11111111-1111-4111-8111-111111111111",
+    "request_id": "22222222-2222-4222-8222-222222222222",
+    "correlation_id": "33333333-3333-4333-8333-333333333333",
+    "producer": "paperless-acl",
+    "purpose": "compare",
+    "operation": "reprocess",
+    "target": {
+      "document_id": "1",
+      "document_version": "row:1:index:root"
+    },
+    "attempt_generation": 1,
+    "checksum": {
+      "algorithm": "sha256",
+      "role": "processing_input",
+      "digest": "e356541aa581641434dae465462f39a3f044ea631078654b6d993dc824d930cb"
+    },
+    "snapshot": {
+      "digest_algorithm": "sha256-jcs/1",
+      "profile": {
+        "id": "general-pdf",
+        "revision": 1,
+        "semantic_digest": "2f61e430665e68ea2cb092dfe1c72a04d35cbe56d60a5c8fe52b94b9f74605fe"
+      },
+      "engine_manifest": {
+        "algorithm": "sha256",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "effective_options": {
+        "mode": "auto",
+        "languages": [
+          "eng",
+          "spa"
+        ],
+        "output_type": "pdfa-2",
+        "pages": 3,
+        "clean": "clean-final",
+        "deskew": true,
+        "rotate": true,
+        "rotate_threshold": 12,
+        "image_dpi": 300,
+        "max_image_pixels": 25000000,
+        "color_conversion_strategy": "RGB",
+        "user_args": null
+      },
+      "required_outputs": {
+        "text": true,
+        "archive_intent": true
+      }
+    },
+    "options_digest": "2db16ee0f2125ba3a6e53e486f7ec36331a4cad1789633bf4a35e257c10f80a2",
+    "payload": {
+      "input": {
+        "artifact_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "role": "processing_input",
+        "media_type": "application/pdf",
+        "byte_length": 460,
+        "digest": "e356541aa581641434dae465462f39a3f044ea631078654b6d993dc824d930cb"
+      },
+      "deadline_seconds": 30
+    }
+  },
+  "input_content_base64": "JVBERi0xLjcKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAyIC9LaWRzIFszIDAgUiA0IDAgUl0gPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8ID4+ID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL1Jlc291cmNlcyA8PCA+PiA+PgplbmRvYmoKeHJlZgowIDUKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDEyMSAwMDAwMCBuIAowMDAwMDAwMjA5IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNSAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMjk3CiUlRU9GCg=="
+}

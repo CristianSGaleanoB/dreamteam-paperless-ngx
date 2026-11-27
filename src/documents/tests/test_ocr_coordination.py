@@ -14,9 +14,9 @@ from documents.ocr_coordination import CoordinationStore
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_coordination_models import OcrMutation
 from documents.ocr_coordination_models import OcrMutationTarget
-from documents.ocr_g5_connector import G5ReceiptStore
+from documents.ocr_event_connector import OcrReceiptStore
 from documents.tests.test_ocr_delivery import CATALOG
-from documents.tests.test_ocr_g5_connector import candidate
+from documents.tests.test_ocr_event_connector import candidate
 from documents.tests.utils import paperless_environment
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -71,7 +71,10 @@ def register(operation):
 def ready(operation):
     store, _, _, _ = operation
     application = register(operation)
-    receipt = G5ReceiptStore(CATALOG).commit_candidate(application.attempt, candidate())
+    receipt = OcrReceiptStore(CATALOG).commit_candidate(
+        application.attempt,
+        candidate(),
+    )
     return store.ready(
         application.pk,
         receipt.pk,

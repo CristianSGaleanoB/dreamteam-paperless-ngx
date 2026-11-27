@@ -1,0 +1,28 @@
+{
+  "id": "general-pdf",
+  "revision": 1,
+  "options_schema": "urn:sd6:ocr:g5:v3#/$defs/options",
+  "digest_algorithm": "sha256-jcs/1",
+  "operations": [
+    "persisted_root_reprocess",
+    "task_backed_ingest"
+  ],
+  "input": {
+    "media_type": "application/pdf",
+    "synthetic_allowlist_required": false,
+    "content_validation": "qpdf_before_processing",
+    "byte_limit": "configured",
+    "page_limit": "configured"
+  },
+  "languages": "ordered_tesseract_language_identifiers_joined_with_plus",
+  "archive_intent": {
+    "true": "working_archive_required",
+    "false": "text_only_no_working_archive_published"
+  },
+  "ownership": {
+    "canonical_application": "monolith",
+    "archive_policy": "monolith"
+  },
+  "user_args": "unsupported",
+  "failures": "versioned_controlled_outcomes_without_automatic_legacy_replay"
+}

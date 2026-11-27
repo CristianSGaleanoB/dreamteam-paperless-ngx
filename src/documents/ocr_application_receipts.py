@@ -1,3 +1,10 @@
+"""Bind authoritative existing-document receipts to Django application coordination.
+
+Generic receipt registration cannot admit authoritative work. Candidate receipts
+are committed under target/application locks, and conflicts retain quarantine or
+recovery state rather than silently acknowledging or applying different output.
+"""
+
 import hashlib
 import json
 
@@ -6,14 +13,27 @@ from django.db import transaction
 from documents.ocr_coordination import CoordinationStore
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_delivery import DeliveryConflict
-from documents.ocr_g5_connector import G5ReceiptStore
+from documents.ocr_event_connector import OcrReceiptStore
 
 
-class G5ApplicationStore(G5ReceiptStore):
+class OcrApplicationStore(OcrReceiptStore):
+    """Bind authoritative receipts to the already authorized existing-document application."""
+
     def register_intent(self, intent, *, route_revision):
+        """Reject generic authoritative admission; CoordinationStore must register the application.
+
+        Args:
+            intent: Saved Django-owned request context, options and original input descriptor.
+            route_revision: Saved route revision identifying the accepted integration semantics.
+        """
         raise DeliveryConflict("I7_AUTHORIZED_ADMISSION_REQUIRED")
 
     def _check_intent(self, attempt):
+        """Require the saved authoritative request, document and generation to match its application row.
+
+        Args:
+            attempt: Durable immutable request and publication state.
+        """
         if (
             hashlib.sha256(attempt.request_body.encode()).hexdigest()
             != attempt.request_fingerprint
@@ -31,6 +51,12 @@ class G5ApplicationStore(G5ReceiptStore):
             raise DeliveryConflict("INTENT_CORRUPT")
 
     def commit_candidate(self, attempt, candidate):
+        """Lock target/application state before receipt commit and retain conflicts as quarantine or recovery incidents.
+
+        Args:
+            attempt: Durable immutable request and publication state.
+            candidate: Checked ACL delivery observation and ephemeral confirmation evidence.
+        """
         store = CoordinationStore(using=self.using)
         application = OcrApplication.objects.using(self.using).get(pk=attempt.pk)
         conflict = None

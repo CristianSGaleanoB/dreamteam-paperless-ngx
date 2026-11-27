@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:ocr-completed:v1",
+  "title": "OcrCompleted v1 persisted-root reprocess contract",
+  "$ref": "urn:sd6:ocr:event-common:v1#/$defs/envelope",
+  "properties": {
+    "event_type": {
+      "const": "OcrCompleted"
+    },
+    "schema_id": {
+      "const": "urn:sd6:ocr:ocr-completed:v1"
+    },
+    "producer": {
+      "const": "ocr-service"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "disposition": {
+          "const": "processing_succeeded"
+        },
+        "processor_kind": {
+          "enum": [
+            "synthetic",
+            "ocr"
+          ]
+        },
+        "engine_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "text": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "representation": {
+                  "const": "inline"
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 16000
+                }
+              },
+              "required": [
+                "representation",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "representation": {
+                  "const": "artifact"
+                },
+                "artifact": {
+                  "type": "object",
+                  "properties": {
+                    "artifact_id": {
+                      "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+                    },
+                    "role": {
+                      "const": "text"
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "byte_length": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "digest": {
+                      "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+                    }
+                  },
+                  "required": [
+                    "artifact_id",
+                    "role",
+                    "media_type",
+                    "byte_length",
+                    "digest"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "representation",
+                "artifact"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "archive": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "present": {
+                  "const": false
+                }
+              },
+              "required": [
+                "present"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "present": {
+                  "const": true
+                },
+                "artifact": {
+                  "type": "object",
+                  "properties": {
+                    "artifact_id": {
+                      "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+                    },
+                    "role": {
+                      "const": "working_archive"
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "byte_length": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "digest": {
+                      "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+                    }
+                  },
+                  "required": [
+                    "artifact_id",
+                    "role",
+                    "media_type",
+                    "byte_length",
+                    "digest"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "present",
+                "artifact"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "disposition",
+        "processor_kind",
+        "engine_revision",
+        "text",
+        "archive"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "causation_id"
+  ]
+}

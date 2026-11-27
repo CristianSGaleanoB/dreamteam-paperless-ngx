@@ -69,7 +69,7 @@ RUN set -eux \
         && sha256sum --check ./*.sha256 \
       && echo "Unpacking archives" \
         && tar --directory / -Jxpf s6-overlay-noarch.tar.xz \
-        && tar --directory / -Jxpf s6-overlay-${S6_ARCH}.tar.xz \
+        && tar --directory / -Jxpf "s6-overlay-${S6_ARCH}.tar.xz" \
       && echo "Removing downloaded archives" \
         && rm ./*.tar.xz \
         && rm ./*.sha256 \
@@ -170,7 +170,7 @@ RUN set -eux \
       && echo "Configuring imagemagick" \
         && cp /etc/ImageMagick-6/paperless-policy.xml /etc/ImageMagick-6/policy.xml \
       && echo "Cleaning up image layer" \
-        && rm --force --verbose *.deb \
+        && rm --force --verbose ./*.deb \
     && rm --recursive --force --verbose /var/lib/apt/lists/*
 
 WORKDIR /usr/src/paperless/src/
@@ -203,7 +203,7 @@ RUN set -eux \
     && apt-get --yes purge ${BUILD_PACKAGES} \
     && apt-get --yes autoremove --purge \
     && apt-get clean --yes \
-    && rm --recursive --force --verbose *.whl \
+    && rm --recursive --force --verbose ./*.whl \
     && rm --recursive --force --verbose /var/lib/apt/lists/* \
     && rm --recursive --force --verbose /tmp/* \
     && rm --recursive --force --verbose /var/tmp/* \

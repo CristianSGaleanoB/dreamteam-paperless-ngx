@@ -331,3 +331,10 @@ install-sh
 autom4te.cache/
 *.tar.gz
 tarballs/
+export-paper
+
+# Nested local Python environments and temporary backup/patch leftovers
+venv/
+*.bak
+*.orig
+*.rej

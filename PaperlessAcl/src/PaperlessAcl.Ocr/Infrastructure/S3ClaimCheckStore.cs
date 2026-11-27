@@ -9,6 +9,7 @@ namespace PaperlessAcl.Ocr.Infrastructure;
 /// </summary>
 public sealed class S3Options
 {
+    /// <summary>Configured historical S3 bucket identity; credentials remain SDK-owned.</summary>
     public string Bucket { get; set; } = string.Empty;
 
     /// <summary>
@@ -23,9 +24,14 @@ public sealed class S3Options
 /// </summary>
 public sealed class S3ClaimCheckStore : IClaimCheckStore
 {
+    /// <summary>Configured historical AWS S3 client; no runtime activation is implied.</summary>
     private readonly IAmazonS3 _s3;
+    /// <summary>Explicit historical claim-check bucket, with no invented key prefix.</summary>
     private readonly string _bucket;
 
+    /// <summary>Requires an existing S3 client and nonempty bucket identity.</summary>
+    /// <param name="s3">Existing configured S3 client used only by the historical path.</param>
+    /// <param name="bucket">Explicit historical claim-check bucket.</param>
     public S3ClaimCheckStore(IAmazonS3 s3, string bucket)
     {
         _s3 = s3 ?? throw new ArgumentNullException(nameof(s3));
@@ -37,6 +43,8 @@ public sealed class S3ClaimCheckStore : IClaimCheckStore
     /// <summary>
     /// Fails fast when the bucket does not exist, with the command to create it.
     /// </summary>
+    /// <param name="region">Configured historical AWS region used in a missing-bucket diagnostic.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     public async Task EnsureBucketExistsAsync(string region, CancellationToken ct = default)
     {
         try
@@ -52,6 +60,11 @@ public sealed class S3ClaimCheckStore : IClaimCheckStore
         }
     }
 
+    /// <summary>Uploads the historical input stream under its contract object key.</summary>
+    /// <param name="objectKey">Historical contract object key; no new prefix is invented.</param>
+    /// <param name="content">Caller-supplied document stream read by the historical claim-check adapter.</param>
+    /// <param name="contentType">Optional declared historical object media type.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     public async Task PutAsync(string objectKey, Stream content, string? contentType = null, CancellationToken ct = default)
     {
         await _s3.PutObjectAsync(
@@ -64,6 +77,10 @@ public sealed class S3ClaimCheckStore : IClaimCheckStore
             }, ct);
     }
 
+    /// <summary>Copies a historical object into an owned memory stream, returning null on a definite missing object.</summary>
+    /// <param name="objectKey">Historical contract object key; no new prefix is invented.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding an owned historical object content stream, or null for a missing object.</returns>
     public async Task<Stream?> GetAsync(string objectKey, CancellationToken ct = default)
     {
         try
@@ -81,6 +98,9 @@ public sealed class S3ClaimCheckStore : IClaimCheckStore
         }
     }
 
+    /// <summary>Deletes the historical object using its exact contract key.</summary>
+    /// <param name="objectKey">Historical contract object key; no new prefix is invented.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     public async Task DeleteAsync(string objectKey, CancellationToken ct = default)
     {
         await _s3.DeleteObjectAsync(_bucket, objectKey, ct);

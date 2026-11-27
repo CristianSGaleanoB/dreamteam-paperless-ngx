@@ -1,3 +1,11 @@
+"""Explicit proof-gated recovery for interrupted canonical reprocessing.
+
+Recovery freezes admission and revalidates ownership, current permissions,
+source/receipt integrity and continuation phase. Only proven complete work can
+be confirmed or proven pre-effect work abandoned; partial uncertain effects stay
+held. Recovery here does not rerun OCR or approve production activation.
+"""
+
 import hashlib
 import re
 from contextlib import contextmanager
@@ -22,6 +30,11 @@ from documents.ocr_delivery_models import OcrDeliveryReceipt
 
 
 def _reference(reference):
+    """Require a bounded operator recovery reference and enabled canonical coordination.
+
+    Args:
+        reference: Operator audit reference or held legacy comparison reference, according to this operation.
+    """
     if not isinstance(reference, str) or not re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}",
         reference,
@@ -33,6 +46,13 @@ def _reference(reference):
 
 @contextmanager
 def _locked(store, request_id, owner_token):
+    """Lock target, request, application and mutation in order and verify the exact retained recovery owner.
+
+    Args:
+        store: Django-owned durable intent/receipt or canonical coordination store.
+        request_id: Stable request identity retained across publication, receipt and recovery.
+        owner_token: Exact retained mutation or continuation owner expected by recovery.
+    """
     application = OcrApplication.objects.using(store.using).get(pk=request_id)
     with transaction.atomic(using=store.using):
         target = store._targets([application.target_id])[0]
@@ -73,6 +93,12 @@ def _locked(store, request_id, owner_token):
 
 
 def _phase(mutation, disposition):
+    """Require a supported proven recovery phase and stopped prior process before reconciliation.
+
+    Args:
+        mutation: Retained original-writer ownership and continuation evidence.
+        disposition: Explicit supported recovery disposition backed by phase evidence.
+    """
     if mutation.evidence.get("application_protocol") != APPLICATION_PROTOCOL:
         raise CoordinationConflict("G1_RECOVERY_UNPROVEN_PROTOCOL")
     expected = {
@@ -89,8 +115,19 @@ def _phase(mutation, disposition):
 
 
 def _verify_complete(store, application, mutation):
+    """Recheck current permission, receipt, source and final canonical artifact digests against complete-continuation evidence.
+
+    Args:
+        store: Django-owned durable intent/receipt or canonical coordination store.
+        mutation: Retained original-writer ownership and continuation evidence.
+        application: Retained existing-document application and its immutable request/evidence.
+    """
     evidence = mutation.evidence.get("continuation_evidence", {})
-    document = store._eligible(application.selected_pk, application.initiator_pk)
+    document = store._eligible(
+        application.selected_pk,
+        application.initiator_pk,
+        media_types=ocr_general.media_types_for_attempt(application.attempt),
+    )
     receipt = (
         OcrDeliveryReceipt.objects.using(store.using)
         .filter(
@@ -144,10 +181,23 @@ def reconcile_application(
     reference,
     disposition,
 ):
+    """Freeze admission and reconcile only proven complete or pre-effect abandoned work under repeated ownership checks.
+
+    Args:
+        request_id: Stable request identity retained across publication, receipt and recovery.
+        owner_token: Exact retained mutation or continuation owner expected by recovery.
+        operator_user_id: Current operator whose canonical document permission is revalidated.
+        reference: Operator audit reference or held legacy comparison reference, according to this operation.
+        disposition: Explicit supported recovery disposition backed by phase evidence.
+    """
     _reference(reference)
     store = CoordinationStore()
     with _locked(store, request_id, owner_token) as (target, application, mutation):
-        store._eligible(application.selected_pk, operator_user_id)
+        store._eligible(
+            application.selected_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(application.attempt),
+        )
         target.admission_frozen = True
         target.save(update_fields=["admission_frozen"])
     with _locked(store, request_id, owner_token) as (_, application, mutation):
@@ -156,14 +206,25 @@ def reconcile_application(
     if disposition == "confirm_complete":
         completion = _verify_complete(store, application, mutation)
     else:
-        document = store._document(application.selected_pk)
+        document = store._document(
+            application.selected_pk,
+            media_types=ocr_general.media_types_for_attempt(application.attempt),
+        )
         if source_digest(document.source_path) != application.source_sha256:
             raise CoordinationConflict("G1_RECOVERY_SOURCE_MISMATCH")
         completion = None
     with _locked(store, request_id, owner_token) as (target, application, mutation):
-        store._eligible(application.selected_pk, operator_user_id)
+        store._eligible(
+            application.selected_pk,
+            operator_user_id,
+            media_types=ocr_general.media_types_for_attempt(application.attempt),
+        )
         if completion is not None:
-            store._eligible(application.selected_pk, application.initiator_pk)
+            store._eligible(
+                application.selected_pk,
+                application.initiator_pk,
+                media_types=ocr_general.media_types_for_attempt(application.attempt),
+            )
         _phase(mutation, disposition)
         if mutation.evidence != snapshot or not target.admission_frozen:
             raise CoordinationConflict("G1_RECOVERY_EVIDENCE_CHANGED")
@@ -198,11 +259,29 @@ def reconcile_application(
 
 
 def resume_admission(root_pk, *, operator_user_id, reference):
+    """Reopen a frozen idle target only after unresolved ownership/application state is absent and current operator permission verifies.
+
+    Args:
+        root_pk: Canonical root primary key.
+        operator_user_id: Current operator whose canonical document permission is revalidated.
+        reference: Operator audit reference or held legacy comparison reference, according to this operation.
+    """
     _reference(reference)
     store = CoordinationStore()
     with transaction.atomic():
         target = store._targets([root_pk])[0]
-        store._eligible(root_pk, operator_user_id)
+        store._eligible(
+            root_pk,
+            operator_user_id,
+            media_types=ocr_general.input_media_types(
+                profile=ocr_general.MULTIFORMAT_PROFILE
+                if OcrApplication.objects.filter(
+                    target_id=root_pk,
+                    attempt__route_revision=ocr_general.MULTIFORMAT_REPROCESS_ROUTE,
+                ).exists()
+                else "general-document",
+            ),
+        )
         if (
             target.owner_token is not None
             or target.phase != "idle"

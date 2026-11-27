@@ -1,8 +1,16 @@
+"""Django-owned OCR intake, generation, mutation and canonical-application state.
+
+These records coordinate the monolith's writer authority. They are separate from
+OCR Service processing/checkpoints and do not transfer document ownership to .NET.
+"""
+
 from django.db import models
 from django.utils import timezone
 
 
 class OcrIntake(models.Model):
+    """Stable ingress/request identity and evidence for applying one remote result to a newly created canonical document."""
+
     intake_id = models.UUIDField(primary_key=True)
     request_id = models.UUIDField(unique=True)
     ingress_key = models.CharField(max_length=256, unique=True)
@@ -28,6 +36,8 @@ class OcrIntake(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
+        """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -56,10 +66,13 @@ class OcrIntake(models.Model):
         ]
 
     def __str__(self):
+        """Return coordination identity/state without document content or private configuration."""
         return f"OCR intake {self.pk} {self.state}"
 
 
 class OcrMutationTarget(models.Model):
+    """Canonical root generation and current writer token/phase, including retained deletion/admission-freeze state."""
+
     root_pk = models.PositiveBigIntegerField(primary_key=True)
     generation = models.PositiveBigIntegerField(default=0)
     owner_token = models.UUIDField(null=True)
@@ -68,6 +81,8 @@ class OcrMutationTarget(models.Model):
     admission_frozen = models.BooleanField(default=False)
 
     class Meta:
+        """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -86,10 +101,13 @@ class OcrMutationTarget(models.Model):
         ]
 
     def __str__(self):
+        """Return coordination identity/state without document content or private configuration."""
         return f"OCR target {self.pk} generation {self.generation}"
 
 
 class OcrMutation(models.Model):
+    """Durable original-writer ownership over an immutable root/generation set and continuation evidence."""
+
     token = models.UUIDField(primary_key=True)
     roots = models.JSONField()
     generations = models.JSONField()
@@ -100,6 +118,8 @@ class OcrMutation(models.Model):
     ended_at = models.DateTimeField(null=True)
 
     class Meta:
+        """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -112,10 +132,13 @@ class OcrMutation(models.Model):
         ]
 
     def __str__(self):
+        """Return coordination identity/state without document content or private configuration."""
         return f"OCR mutation {self.pk} {self.state}"
 
 
 class OcrApplication(models.Model):
+    """Receipt-bound existing-document result awaiting current authorization/source/generation checks and full continuation."""
+
     attempt = models.OneToOneField(
         "documents.OcrDeliveryAttempt",
         primary_key=True,
@@ -141,6 +164,8 @@ class OcrApplication(models.Model):
     updated_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
+        """Declare database identity, state and uniqueness constraints for this Django-owned coordination record."""
+
         app_label = "documents"
         default_permissions = ()
         constraints = [
@@ -174,4 +199,5 @@ class OcrApplication(models.Model):
         ]
 
     def __str__(self):
+        """Return coordination identity/state without document content or private configuration."""
         return f"OCR application {self.pk} generation {self.generation}"

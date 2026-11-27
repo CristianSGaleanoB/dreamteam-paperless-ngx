@@ -1,0 +1,53 @@
+# Native PostgreSQL/Tika stack with a local source build and generated config.
+# Load after docker-compose.postgres-tika.yml. No OCR repository is required.
+name: paperless
+x-runtime-labels: &runtime-labels
+  com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+  com.sd6.use: local-runtime
+services:
+  db:
+    labels: *runtime-labels
+    environment:
+      POSTGRES_PASSWORD: ${SD6_DB_PASSWORD:?Run scripts/docker/setup.sh}
+    healthcheck:
+      test: [CMD, pg_isready, -U, paperless, -d, paperless]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  webserver:
+    labels: *runtime-labels
+    # Fresh-volume initialization and the first HTTP worker took 177 seconds
+    # in bounded cold-start qualification. Preserve the image probe and retries.
+    healthcheck:
+      start_period: 180s
+    build: {context: ../.., dockerfile: Dockerfile}
+    image: ${SD6_PAPERLESS_IMAGE:-${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/django:local}
+    ports: !override ['127.0.0.1:${SD6_WEB_PORT:-18000}:8000']
+    env_file: !override
+      - path: ${SD6_PAPERLESS_ENV_FILE:?Run scripts/docker/setup.sh}
+        required: true
+    volumes: !override
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - export:/usr/src/paperless/export
+      - consume:/usr/src/paperless/consume
+    depends_on:
+      db: {condition: service_healthy}
+      broker: {condition: service_started}
+      gotenberg: {condition: service_started}
+      tika: {condition: service_started}
+  broker:
+    labels: *runtime-labels
+  tika:
+    labels: *runtime-labels
+  gotenberg:
+    labels: *runtime-labels
+networks:
+  default: {labels: *runtime-labels}
+volumes:
+  data: {labels: *runtime-labels}
+  media: {labels: *runtime-labels}
+  pgdata: {labels: *runtime-labels}
+  redisdata: {labels: *runtime-labels}
+  export: {labels: *runtime-labels}
+  consume: {labels: *runtime-labels}

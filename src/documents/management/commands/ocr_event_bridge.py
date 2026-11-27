@@ -1,3 +1,9 @@
+"""Retained isolated Python outcome consumer for synthetic transport qualification.
+
+It records or quarantines durable receipts before ACK. Active processing instead
+uses the C# connector; this module is preserved for compatibility and evidence.
+"""
+
 import time
 from uuid import UUID
 
@@ -14,11 +20,24 @@ from documents.ocr_transport import ValkeyTransport
 
 
 class Command(BaseCommand):
+    """Run the retained explicitly isolated synthetic Python publisher/receipt bridge."""
+
     def add_arguments(self, parser):
+        """Declare one-iteration and optional stable request selection for the isolated bridge.
+
+        Args:
+            parser: Original parser or workspace facade borrowed by canonical continuation.
+        """
         parser.add_argument("--once", action="store_true")
         parser.add_argument("--request-id", type=UUID)
 
     def handle(self, *args, **options):
+        """Compose explicit synthetic transport/trust policy and repeat bounded publication/receipt-before-ACK cycles.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            options: Existing validated runtime/command options without changing defaults.
+        """
         try:
             settings = BridgeSettings.from_environment()
             if settings is None:

@@ -422,6 +422,17 @@ export const PaperlessConfigOptions: ConfigOption[] = [
 ]
 
 export interface PaperlessConfig extends ObjectWithId {
+  remote_ocr_service_status?: {
+    enabled: boolean
+    available?: boolean
+    synchronized?: boolean
+    configured?: boolean
+    authorized?: boolean
+    revision?: number
+  }
+  remote_ocr_cloud_authorized?: boolean
+  remote_ocr_configuration_revision?: number
+  remote_ocr_configuration_operation?: string
   externally_configured_variables: string[]
   output_type: OutputTypeConfig
   pages: number

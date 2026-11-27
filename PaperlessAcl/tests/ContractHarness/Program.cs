@@ -1,3 +1,4 @@
+using OcrEventContracts = PaperlessAcl.Contracts.G5Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -5,8 +6,8 @@ using System.Text.Json.Nodes;
 using PaperlessAcl.Contracts;
 
 var directory = args[0];
-using var g5 = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "vectors/g5.v2.json")));
-var contracts = new G5Contracts(directory, g5.RootElement.GetProperty("engine_digest").GetString()!);
+using var ocrVectors = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "vectors/g5.v2.json")));
+var contracts = new OcrEventContracts(directory, ocrVectors.RootElement.GetProperty("engine_digest").GetString()!);
 using var jcs = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "vectors/jcs.v1.json")));
 var results = new List<Dictionary<string, object>>();
 var checks = 0;
@@ -31,7 +32,7 @@ foreach (var value in jcs.RootElement.GetProperty("cases").EnumerateArray())
     results.Add(result);
     checks++;
 }
-foreach (var value in g5.RootElement.GetProperty("cases").EnumerateArray())
+foreach (var value in ocrVectors.RootElement.GetProperty("cases").EnumerateArray())
 {
     var result = new Dictionary<string, object> { ["id"] = value.GetProperty("id").GetString()!, ["accepted"] = false };
     try

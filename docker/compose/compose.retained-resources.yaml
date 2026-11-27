@@ -1,0 +1,14 @@
+# Existing installations only: physical resources remain owned by their original project.
+# Load last, after the generated network plan. Never use for a fresh installation.
+volumes: !override
+  data: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_data"}
+  media: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_media"}
+  pgdata: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_pgdata"}
+  redisdata: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_redisdata"}
+  export: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_export"}
+  consume: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_consume"}
+networks: !override
+  default: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_default"}
+  connector: {external: true, name: "${SD6_RETAINED_PROJECT:?Use migrate-project.sh}_connector"}
+  ocr-g5: {external: true, name: "${SD6_OCR_G5_NETWORK:?Run integrate.sh}"}
+  ocr-iam: {external: true, name: "${SD6_OCR_IAM_NETWORK:?Run integrate.sh}"}

@@ -8,8 +8,11 @@ namespace PaperlessAcl.Service;
 /// </summary>
 public static class AclConfigurationValidator
 {
+  /// <summary>Controlled test-host name allowed to use historical mock transport.</summary>
   private const string TestingEnvironment = "Testing";
+  /// <summary>Largest retry count that leaves room for the initial signed attempt counter increment.</summary>
   private const int MaximumRetries = int.MaxValue - 1;
+  /// <summary>Largest whole-second timeout supported by CancellationTokenSource.CancelAfter.</summary>
   private const int MaximumTimeoutSeconds = 4294967;
 
   /// <summary>

@@ -1,0 +1,90 @@
+# Optional connection to an independently running OCR project.
+# This file never changes sd6-ocr-local or creates replacement OCR infrastructure.
+services:
+  webserver:
+    labels: {com.sd6.mode: integrated}
+    env_file:
+      - path: ${SD6_CONNECTOR_ENV_FILE:?Run integrate.sh}
+        required: true
+    environment:
+      PAPERLESS_TIKA_ENABLED: 'false'
+      PAPERLESS_OCR_AZURE_ADMINISTRATION_ENABLED: 'true'
+    volumes:
+      - type: bind
+        source: ${SD6_CONNECTOR_SECRET_ROOT:?Run integrate.sh}
+        target: /run/sd6-connector
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../../contracts/ocr
+        target: /opt/ocr-contracts
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_ARTIFACT_ROOT:?Supply generated OCR artifacts}
+        target: /var/ocr-artifacts
+        bind: {create_host_path: false}
+    networks: [default, connector, ocr-iam]
+    depends_on:
+      acl: {condition: service_started}
+  acl:
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+    build:
+      context: ${SD6_ACL_BUILD_CONTEXT:-../../..}
+      dockerfile: paperless-ngx/PaperlessAcl/Dockerfile
+    image: ${SD6_ACL_IMAGE:-${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/acl:local}
+    user: '1654:1654'
+    # A named-user ACL makes the host transport input mode 0640. G3 requires
+    # owner-only signing keys; stage identical bytes privately as the runtime UID.
+    tmpfs:
+      - /run/acl-signing:rw,noexec,nosuid,nodev,uid=1654,gid=1654,mode=0700,size=64k
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        key_dir=$$(mktemp -d /run/acl-signing/key.XXXXXXXXXX)
+        cat /run/ocr-acl/event-signing.pem > "$$key_dir/event-signing.pem"
+        export Acl__G5__Runtime__SigningKeyFile="$$key_dir/event-signing.pem"
+        exec "$$@"
+      - --
+    command: [dotnet, PaperlessAcl.Service.dll]
+    env_file:
+      - path: ${SD6_ACL_ENV_FILE:?Run integrate.sh}
+        required: true
+    environment:
+      Acl__AzureAdministration__Enabled: 'true'
+      Acl__AzureAdministration__ServiceOrigin: https://ocr-service:8443
+      Acl__AzureAdministration__PolicySecretFile: /run/ocr-acl/policy-oauth-secret
+      Acl__G5__Runtime__MultiformatEngineDigest: ${SD6_MULTIFORMAT_MANIFEST_SHA256:-}
+    volumes:
+      - type: bind
+        source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/acl
+        target: /run/ocr-acl
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_INPUT_ROOT:?Supply generated OCR inputs}/public
+        target: /run/ocr-public
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SD6_OCR_ARTIFACT_ROOT:?Supply generated OCR artifacts}
+        target: /var/ocr-artifacts
+        bind: {create_host_path: false}
+    networks: [connector, ocr-g5, ocr-iam]
+networks:
+  connector:
+    internal: true
+    labels:
+      com.sd6.state: ${SD6_STATE:-${SD6_DEV_STATE:?Run scripts/docker/setup.sh}}
+      com.sd6.use: local-runtime
+  ocr-g5: {external: true, name: '${SD6_OCR_G5_NETWORK:?Run scripts/docker/integrate.sh}'}
+  ocr-iam: {external: true, name: '${SD6_OCR_IAM_NETWORK:?Run scripts/docker/integrate.sh}'}

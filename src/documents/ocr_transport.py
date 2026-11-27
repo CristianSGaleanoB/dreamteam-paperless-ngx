@@ -1,3 +1,10 @@
+"""Retained isolated Python Valkey transport with role/TLS and absolute deadlines.
+
+Used by synthetic bridge/publication qualification, not active C# event mapping.
+Pending deliveries are reclaimed through consumer groups; ACK and quarantine are
+explicit caller decisions. No exactly-once delivery is implied.
+"""
+
 import json
 import time
 from dataclasses import dataclass
@@ -17,6 +24,8 @@ from documents.ocr_publication import PublicationRejected
 
 @dataclass(frozen=True)
 class OutcomeDelivery:
+    """Observed synthetic bridge entry with envelope, delivery count and optional detached signature."""
+
     entry_id: str
     body: str
     delivery_count: int
@@ -24,7 +33,11 @@ class OutcomeDelivery:
 
 
 def stream_fields(fields):
-    """Accepts exactly ``envelope`` or ``envelope`` + ``trust`` (G3 sidecar); else malformed."""
+    """Accepts exactly ``envelope`` or ``envelope`` + ``trust`` (G3 sidecar); else malformed.
+
+    Args:
+        fields: Original field selection or non-sensitive event metadata, as required by this operation.
+    """
     names = fields[0::2]
     if (
         names.count(b"envelope") != 1
@@ -43,23 +56,43 @@ def stream_fields(fields):
 
 
 class DeadlineSocket:
+    """Cap every delegated socket read/write by one monotonic operation deadline."""
+
     def __init__(self, sock, deadline):
+        """Bind the existing socket and absolute monotonic deadline without extending it.
+
+        Args:
+            sock: Existing connected socket whose deadline must be retained.
+            deadline: Retained absolute publication deadline.
+        """
         self.socket = sock
         self.deadline = deadline
         # Caller-requested timeout (None = blocking); the deadline only caps it.
         self.timeout = None
 
     def __getattr__(self, name):
+        """Delegate unwrapped socket behavior to the owned underlying socket.
+
+        Args:
+            name: Safe field/event name selected by the containing operation.
+        """
         return getattr(self.socket, name)
 
     def settimeout(self, value):
+        """Retain the caller's timeout while the absolute deadline continues to cap I/O.
+
+        Args:
+            value: Value whose exact supported shape is checked or serialized.
+        """
         self.timeout = value
         self.socket.settimeout(value)
 
     def gettimeout(self):
+        """Return the caller-requested timeout independently of the deadline cap."""
         return self.timeout
 
     def remaining(self):
+        """Reject expiry and apply the smaller caller/deadline socket timeout."""
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("BRIDGE_DEADLINE")
@@ -68,36 +101,78 @@ class DeadlineSocket:
         )
 
     def recv_into(self, *args, **kwargs):
+        """Recompute remaining time before the delegated receive-into operation.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            kwargs: Original keyword arguments forwarded unchanged by this wrapper.
+        """
         self.remaining()
         return self.socket.recv_into(*args, **kwargs)
 
     def recv(self, *args, **kwargs):
+        """Recompute remaining time before the delegated receive operation.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            kwargs: Original keyword arguments forwarded unchanged by this wrapper.
+        """
         self.remaining()
         return self.socket.recv(*args, **kwargs)
 
     def sendall(self, *args, **kwargs):
+        """Recompute remaining time before the delegated full send.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            kwargs: Original keyword arguments forwarded unchanged by this wrapper.
+        """
         self.remaining()
         return self.socket.sendall(*args, **kwargs)
 
 
 class DeadlineConnection(SSLConnection):
+    """TLS Redis connection whose establishment and socket operations share one absolute deadline."""
+
     def __init__(self, *args, deadline, **kwargs):
+        """Retain the monotonic deadline while preserving Redis connection arguments.
+
+        Args:
+            deadline: Retained absolute publication deadline.
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            kwargs: Original keyword arguments forwarded unchanged by this wrapper.
+        """
         self.deadline = deadline
         super().__init__(*args, **kwargs)
 
     def _wrap_socket_with_ssl(self, sock):
+        """Cap the TLS handshake by the remaining operation budget.
+
+        Args:
+            sock: Existing connected socket whose deadline must be retained.
+        """
         DeadlineSocket(sock, self.deadline).remaining()
         return super()._wrap_socket_with_ssl(sock)
 
     def _connect(self):
+        """Cap connection setup and return a deadline-enforcing socket wrapper."""
         self.socket_connect_timeout = max(self.deadline - time.monotonic(), 0.000001)
         return DeadlineSocket(super()._connect(), self.deadline)
 
 
 class ValkeyTransport:
+    """Retained synthetic role/TLS transport with explicit reclaim, bounded capacity and no hidden Redis retries."""
+
     def __init__(self, options, *, signer=None, admission_window=None, clock=None):
         """With ``signer`` (G3, default off) each request carries a ``trust`` sidecar whose
-        admission deadline is the signing time plus ``admission_window``."""
+        admission deadline is the signing time plus ``admission_window``.
+
+        Args:
+            options: Existing validated runtime/command options without changing defaults.
+            signer: Optional local detached request signer for isolated bridge use.
+            admission_window: Finite signed first-admission interval.
+            clock: Injected current time source; does not reset retained deadlines.
+        """
         self.options = options.validate()
         self.cursor = "0-0"
         if signer is not None and admission_window is None:
@@ -106,6 +181,11 @@ class ValkeyTransport:
         self.clock = clock or (lambda: datetime.now(UTC))
 
     def _fields(self, body):
+        """Add an optional detached request signature without changing envelope bytes.
+
+        Args:
+            body: Unchanged serialized event bytes whose identity is signed or checked.
+        """
         if self.signer is None:
             return {"envelope": body}
         value = json.loads(body)
@@ -123,6 +203,11 @@ class ValkeyTransport:
         return {"envelope": body, "trust": sidecar}
 
     def client(self, timeout):
+        """Create a one-connection CA/hostname-verified client with the caller's finite absolute deadline.
+
+        Args:
+            timeout: Finite attempt or transport wait bound.
+        """
         pool = ConnectionPool(
             connection_class=DeadlineConnection,
             deadline=time.monotonic() + timeout,
@@ -145,6 +230,12 @@ class ValkeyTransport:
         return client
 
     def send(self, body, *, timeout):
+        """Check finite event/stream capacity and append a request, distinguishing definite broker rejection.
+
+        Args:
+            body: Unchanged serialized event bytes whose identity is signed or checked.
+            timeout: Finite attempt or transport wait bound.
+        """
         if len(body.encode("utf-8")) > 65536:
             raise PublicationRejected("EVENT_TOO_LARGE")
         with self.client(timeout) as client:
@@ -159,6 +250,7 @@ class ValkeyTransport:
                 raise PublicationRejected("BROKER_REJECTED") from error
 
     def read(self):
+        """Reclaim bounded pending outcomes before reading new entries and attach observed delivery counts."""
         options = self.options
         with self.client(options.operation_timeout) as client:
             try:
@@ -209,10 +301,21 @@ class ValkeyTransport:
             return result
 
     def ack(self, entry_id):
+        """Acknowledge the exact outcome entry only when the caller's durable receipt policy permits it.
+
+        Args:
+            entry_id: Exact broker delivery identity.
+        """
         with self.client(self.options.operation_timeout) as client:
             client.xack(self.options.outcome_stream, self.options.group, entry_id)
 
     def quarantine(self, delivery, reason):
+        """Append safe rejection metadata within the finite dead-letter capacity bound.
+
+        Args:
+            delivery: Observed broker outcome entry to verify or quarantine.
+            reason: Bounded safe hold/rejection classification.
+        """
         if (
             not reason
             or len(reason) > 80

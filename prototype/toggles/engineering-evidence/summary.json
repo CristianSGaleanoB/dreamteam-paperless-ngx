@@ -1,0 +1,137 @@
+{
+  "timestamp": "2026-11-23T07:03:45.084795+00:00",
+  "scope": "engineering review",
+  "command": [
+    "/usr/bin/python3",
+    "-B",
+    "paperless-ngx/prototype/tests/contract/django_runner.py",
+    "-q",
+    "--junitxml=/tmp/lab08-engineering-review/results.xml",
+    "src/documents/tests/test_ocr_backend.py::test_availability_probe_falls_back_only_for_pre_registration_availability",
+    "src/documents/tests/test_ocr_backend.py::test_safe_availability_failure_releases_snapshot_without_remote_intent",
+    "src/documents/tests/test_ocr_backend.py::test_trust_failure_does_not_activate_fallback",
+    "src/documents/tests/test_ocr_backend.py::test_i8_safe_pre_registration_fallback_keeps_original_parser",
+    "src/documents/tests/test_ocr_backend.py::test_i8_availability_failure_cannot_override_concurrent_registration",
+    "src/documents/tests/test_ocr_backend.py::test_admitted_reprocess_failure_never_invokes_legacy",
+    "src/documents/tests/test_ocr_backend.py::test_definitive_connector_rejection_preserves_post_reservation_fallback_gate",
+    "src/documents/tests/test_ocr_g5_connector.py::test_acl_http_failure_preserves_only_bounded_known_error_code",
+    "paperless-ngx/prototype/toggles/test_error_exposure.py"
+  ],
+  "cwd": "workspace root",
+  "exit_code": 0,
+  "discovered": 27,
+  "passed": 27,
+  "failed": 0,
+  "skipped": 0,
+  "duration_seconds": 36.226,
+  "cases": [
+    {
+      "name": "test_existing_task_api_exposes_synthetic_failure_details",
+      "seconds": "17.018"
+    },
+    {
+      "name": "test_availability_probe_falls_back_only_for_pre_registration_availability",
+      "seconds": "0.110"
+    },
+    {
+      "name": "test_availability_probe_falls_back_only_for_pre_registration_availability",
+      "seconds": "0.092"
+    },
+    {
+      "name": "test_availability_probe_falls_back_only_for_pre_registration_availability",
+      "seconds": "0.087"
+    },
+    {
+      "name": "test_availability_probe_falls_back_only_for_pre_registration_availability",
+      "seconds": "0.084"
+    },
+    {
+      "name": "test_availability_probe_falls_back_only_for_pre_registration_availability",
+      "seconds": "0.097"
+    },
+    {
+      "name": "test_safe_availability_failure_releases_snapshot_without_remote_intent",
+      "seconds": "0.812"
+    },
+    {
+      "name": "test_trust_failure_does_not_activate_fallback",
+      "seconds": "0.150"
+    },
+    {
+      "name": "test_i8_safe_pre_registration_fallback_keeps_original_parser",
+      "seconds": "0.128"
+    },
+    {
+      "name": "test_i8_safe_pre_registration_fallback_keeps_original_parser",
+      "seconds": "0.135"
+    },
+    {
+      "name": "test_i8_availability_failure_cannot_override_concurrent_registration",
+      "seconds": "0.146"
+    },
+    {
+      "name": "test_i8_availability_failure_cannot_override_concurrent_registration",
+      "seconds": "0.141"
+    },
+    {
+      "name": "test_admitted_reprocess_failure_never_invokes_legacy",
+      "seconds": "0.292"
+    },
+    {
+      "name": "test_admitted_reprocess_failure_never_invokes_legacy",
+      "seconds": "0.231"
+    },
+    {
+      "name": "test_definitive_connector_rejection_preserves_post_reservation_fallback_gate",
+      "seconds": "0.225"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.095"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.088"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.090"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.090"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.097"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.100"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.086"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.094"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.109"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.092"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.110"
+    },
+    {
+      "name": "test_acl_http_failure_preserves_only_bounded_known_error_code",
+      "seconds": "0.103"
+    }
+  ]
+}

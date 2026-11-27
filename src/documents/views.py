@@ -1500,7 +1500,13 @@ class DocumentViewSet(
         archive_filesize = (
             self.get_filesize(doc.archive_path) if doc.has_archive_version else None
         )
-        if document_cached_metadata is not None:
+        from documents.ocr_general import stored_metadata_for_document
+
+        remote_metadata = stored_metadata_for_document(doc)
+        if remote_metadata is not None:
+            original_metadata, archive_metadata = remote_metadata
+            set_metadata_cache(doc, original_metadata, archive_metadata)
+        elif document_cached_metadata is not None:
             original_metadata = document_cached_metadata.original_metadata
             archive_metadata = document_cached_metadata.archive_metadata
             refresh_metadata_cache(doc.pk)

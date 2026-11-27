@@ -14,7 +14,7 @@ from django.utils import timezone
 from documents import tasks
 from documents.models import Document
 from documents.ocr_application import stage_materialized_result
-from documents.ocr_application_receipts import G5ApplicationStore
+from documents.ocr_application_receipts import OcrApplicationStore
 from documents.ocr_coordination import CoordinationConflict
 from documents.ocr_coordination import CoordinationStore
 from documents.ocr_coordination import source_digest
@@ -22,11 +22,11 @@ from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_delivery import DeliveryConflict
 from documents.ocr_delivery_models import OcrDeliveryAttempt
 from documents.ocr_delivery_models import OcrDeliveryReceipt
-from documents.ocr_g5_connector import G5ReceiptStore
+from documents.ocr_event_connector import OcrReceiptStore
 from documents.search._backend import SearchIndexLockError
 from documents.search._backend import TantivyBackend
 from documents.tests.test_ocr_delivery import CATALOG
-from documents.tests.test_ocr_g5_connector import candidate
+from documents.tests.test_ocr_event_connector import candidate
 from documents.tests.test_ocr_remote_reprocess import continuation
 from paperless.config import OcrConfig
 from paperless.parsers.tesseract import RasterisedDocumentParser
@@ -63,7 +63,7 @@ def application(continuation):
         origin_reference=uuid4(),
         route_revision="i7-reprocess-v2",
     )
-    receipt = G5ReceiptStore(CATALOG).commit_candidate(app.attempt, candidate())
+    receipt = OcrReceiptStore(CATALOG).commit_candidate(app.attempt, candidate())
     result = {
         "request_id": str(request_id),
         "generation": 1,
@@ -510,7 +510,7 @@ def test_conflicting_receipt_blocks_a_prepared_application(continuation, applica
     app = application[1]
     conflict = candidate()
     with pytest.raises(DeliveryConflict, match="RECEIPT_CONFLICT"):
-        G5ApplicationStore(CATALOG).commit_candidate(app.attempt, conflict)
+        OcrApplicationStore(CATALOG).commit_candidate(app.attempt, conflict)
     assert OcrApplication.objects.get(pk=app.pk).state == "quarantined"
     with pytest.raises(CoordinationConflict):
         tasks.update_document_content_maybe_archive_file(

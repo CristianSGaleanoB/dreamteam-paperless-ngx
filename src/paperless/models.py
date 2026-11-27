@@ -111,6 +111,8 @@ class ApplicationConfiguration(AbstractSingletonModel):
     Settings which are common across more than 1 parser
     """
 
+    remote_ocr_service_configuration = models.JSONField(default=dict, editable=False)
+
     output_type = models.CharField(
         verbose_name=_("Sets the output PDF type"),
         null=True,

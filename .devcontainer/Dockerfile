@@ -73,14 +73,16 @@ ARG RUNTIME_PACKAGES="\
 RUN set -eux \
   echo "Installing system packages" \
     && apt-get update \
-    && apt-get install --yes --quiet --no-install-recommends ${RUNTIME_PACKAGES}
+    && apt-get install --yes --quiet --no-install-recommends ${RUNTIME_PACKAGES} \
+    && rm -rf /var/lib/apt/lists/*
 
 ARG PYTHON_PACKAGES="ca-certificates"
 
 RUN set -eux \
   echo "Installing python packages" \
     && apt-get update \
-    && apt-get install --yes --quiet ${PYTHON_PACKAGES}
+    && apt-get install --yes --quiet --no-install-recommends ${PYTHON_PACKAGES} \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.9.10 /uv /bin/uv
 
@@ -124,7 +126,8 @@ RUN --mount=type=cache,target=/cache/uv/,id=uv-cache \
   set -eux \
   && echo "Installing build system packages" \
     && apt-get update \
-    && apt-get install --yes --quiet ${BUILD_PACKAGES}
+    && apt-get install --yes --quiet --no-install-recommends ${BUILD_PACKAGES} \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux \
   && npm update -g pnpm

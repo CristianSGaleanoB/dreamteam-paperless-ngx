@@ -1,3 +1,10 @@
+"""Fence existing-document continuations and prove a prior process stopped.
+
+Process evidence includes host, boot, PID namespace and process start identity.
+Unknown or foreign-host evidence is not proof of inactivity and cannot authorize
+a second continuation.
+"""
+
 from pathlib import Path
 from uuid import UUID
 from uuid import uuid4
@@ -11,6 +18,11 @@ from documents.ocr_coordination_models import OcrApplication
 
 
 def own_continuation(request_id):
+    """Acquire a durable waiter token only for a ready or pending application with no unresolved prior continuation.
+
+    Args:
+        request_id: Stable request identity retained across publication, receipt and recovery.
+    """
     application = OcrApplication.objects.get(pk=request_id)
     with transaction.atomic():
         CoordinationStore()._targets([application.target_id])
@@ -34,6 +46,12 @@ def own_continuation(request_id):
 
 
 def close_continuation(request_id, token):
+    """Close only the matching waiter and retain waiting work as outcome_unknown when it exits.
+
+    Args:
+        request_id: Stable request identity retained across publication, receipt and recovery.
+        token: Current mutation/continuation ownership token.
+    """
     application = OcrApplication.objects.get(pk=request_id)
     with transaction.atomic():
         CoordinationStore()._targets([application.target_id])
@@ -54,6 +72,11 @@ def close_continuation(request_id, token):
 
 
 def proven_stopped(process):
+    """Prove a same-host owner stopped using boot, PID namespace and process-start evidence; uncertainty returns False.
+
+    Args:
+        process: Recorded Linux host/boot/PID-namespace/process-start evidence.
+    """
     if (
         not isinstance(process, dict)
         or type(process.get("pid")) is not int
@@ -73,13 +96,12 @@ def proven_stopped(process):
     except ValueError:
         return False
     current = process_identity()
-    if (
-        process.get("host") != current["host"]
-        or process.get("pid_namespace") != current["pid_namespace"]
-    ):
+    if process.get("host") != current["host"]:
         return False
     if process.get("boot_id") != current["boot_id"]:
         return True
+    if process.get("pid_namespace") != current["pid_namespace"]:
+        return False
     path = Path("/proc") / str(int(process["pid"])) / "stat"
     try:
         start = path.read_text().rsplit(")", 1)[1].split()[19]
@@ -89,6 +111,11 @@ def proven_stopped(process):
 
 
 def authorize_pre_application_retry(request_id):
+    """Permit a new waiter only when the target is current, unowned and the previous process is proven stopped.
+
+    Args:
+        request_id: Stable request identity retained across publication, receipt and recovery.
+    """
     application = OcrApplication.objects.get(pk=request_id)
     with transaction.atomic():
         target = CoordinationStore()._targets([application.target_id])[0]

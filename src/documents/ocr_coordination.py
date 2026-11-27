@@ -1,3 +1,11 @@
+"""Django-owned generation and writer fencing for OCR canonical application.
+
+Root targets are locked in sorted order before application/mutation rows. New
+mutations supersede stale pending results; service processing success cannot
+replace current source, permission and generation checks. Ownership spans the
+original continuation, and interrupted effects retain recovery_required state.
+"""
+
 import hashlib
 import json
 import os
@@ -28,17 +36,31 @@ _current = ContextVar("ocr_mutation", default=None)
 
 
 class CoordinationConflict(DeliveryConflict):
-    pass
+    """Signal a failed generation, ownership, authorization or recovery invariant without bypassing the writer fence."""
 
 
 class CoordinationStore:
+    """Own canonical target generations and durable mutation/application coordination in Django."""
+
     def __init__(self, using="default"):
+        """Bind coordination queries and transactions to one Django database alias.
+
+        Args:
+            using: Django database alias shared by the related coordination transactions.
+        """
         self.using = using
 
     def begin_mutation(self, document_ids, *, kind):
+        """Acquire current roots and advance their generations for an explicit original writer.
+
+        Args:
+            document_ids: Selected canonical document IDs resolved to their root targets.
+            kind: Original writer/mutation classification.
+        """
         return self._begin(document_ids, kind=kind, advance=True)
 
     def begin_intake(self):
+        """Register an unbound new-document mutation outside an enclosing database transaction."""
         if connections[self.using].in_atomic_block:
             raise CoordinationConflict("G1_TRANSACTION_ORDER")
         token = uuid4()
@@ -52,6 +74,12 @@ class CoordinationStore:
         return token
 
     def bind_created_root(self, token, root_pk):
+        """Bind the newly created canonical root to its intake mutation inside the creation transaction.
+
+        Args:
+            token: Current mutation/continuation ownership token.
+            root_pk: Canonical root primary key.
+        """
         if not connections[self.using].in_atomic_block:
             raise CoordinationConflict("G1_CREATION_TRANSACTION_REQUIRED")
         if OcrMutationTarget.objects.using(self.using).filter(pk=root_pk).exists():
@@ -76,6 +104,11 @@ class CoordinationStore:
         mutation.save(using=self.using)
 
     def _roots(self, document_ids):
+        """Resolve selected rows to canonical roots while retaining known mutation targets.
+
+        Args:
+            document_ids: Selected canonical document IDs resolved to their root targets.
+        """
         from documents.models import Document
 
         ids = tuple(document_ids)
@@ -94,6 +127,11 @@ class CoordinationStore:
         )
 
     def _targets(self, roots):
+        """Create and lock distinct root targets in sorted order to preserve global lock ordering.
+
+        Args:
+            roots: Distinct canonical root IDs locked in sorted order.
+        """
         rows = []
         for root in sorted(set(roots)):
             OcrMutationTarget.objects.using(self.using).get_or_create(pk=root)
@@ -105,6 +143,14 @@ class CoordinationStore:
         return rows
 
     def _begin(self, document_ids, *, kind, advance, admission=False):
+        """Require unowned current roots, allocate a mutation token and optionally advance generations/supersede pending work.
+
+        Args:
+            document_ids: Selected canonical document IDs resolved to their root targets.
+            kind: Original writer/mutation classification.
+            advance: Whether this original writer advances generations and supersedes pending results.
+            admission: Whether new-admission freeze checks apply.
+        """
         if connections[self.using].in_atomic_block:
             raise CoordinationConflict("G1_TRANSACTION_ORDER")
         ids = tuple(document_ids)
@@ -143,6 +189,13 @@ class CoordinationStore:
         return token
 
     def finish_mutation(self, token, *, success, evidence=None):
+        """Release proven completed original mutations or retain interrupted effects for recovery.
+
+        Args:
+            token: Current mutation/continuation ownership token.
+            success: Whether the caller positively proved original continuation completion.
+            evidence: Durable receipt, input, output or continuation evidence to validate.
+        """
         if not success:
             return self.interrupted(
                 token,
@@ -166,6 +219,12 @@ class CoordinationStore:
             self._complete(targets, mutation, evidence or {})
 
     def _owned(self, targets, mutation):
+        """Require every target generation and token to match the current owned mutation.
+
+        Args:
+            targets: Locked canonical root coordination rows.
+            mutation: Retained original-writer ownership and continuation evidence.
+        """
         if mutation.state != "owned" or any(
             t.owner_token != mutation.pk
             or t.generation != mutation.generations.get(str(t.pk))
@@ -174,6 +233,13 @@ class CoordinationStore:
             raise CoordinationConflict("G1_OWNER_MISMATCH")
 
     def _complete(self, targets, mutation, evidence):
+        """Release owned targets and record completion evidence after the caller proves original effects finished.
+
+        Args:
+            targets: Locked canonical root coordination rows.
+            mutation: Retained original-writer ownership and continuation evidence.
+            evidence: Durable receipt, input, output or continuation evidence to validate.
+        """
         from documents.models import Document
 
         for target in targets:
@@ -188,7 +254,13 @@ class CoordinationStore:
         mutation.evidence = {**mutation.evidence, **evidence}
         mutation.save(using=self.using)
 
-    def _document(self, document_id):
+    def _document(self, document_id, *, media_types=None):
+        """Require an eligible unversioned root document with the allowed original MIME.
+
+        Args:
+            document_id: Selected canonical document primary key.
+            media_types: Allowed original source media identities for the saved route.
+        """
         from documents.models import Document
 
         document = Document.objects.using(self.using).filter(pk=document_id).first()
@@ -199,15 +271,22 @@ class CoordinationStore:
             or Document.global_objects.using(self.using)
             .filter(root_document_id=document_id)
             .exists()
-            or document.mime_type != "application/pdf"
+            or document.mime_type not in (media_types or {"application/pdf"})
         ):
             raise CoordinationConflict("G1_INELIGIBLE_ROOT")
         return document
 
-    def _eligible(self, document_id, user_id):
+    def _eligible(self, document_id, user_id, *, media_types=None):
+        """Recheck active-user global and per-document change permission inside the canonical monolith.
+
+        Args:
+            document_id: Selected canonical document primary key.
+            user_id: Current initiating user identity whose document permission must be checked.
+            media_types: Allowed original source media identities for the saved route.
+        """
         from documents.permissions import permitted_document_ids
 
-        document = self._document(document_id)
+        document = self._document(document_id, media_types=media_types)
         user = User.objects.using(self.using).filter(pk=user_id, is_active=True).first()
         if (
             user is None
@@ -229,10 +308,23 @@ class CoordinationStore:
         snapshot_token=None,
         admission_evidence=None,
     ):
+        """Save immutable authorized intent/application and advance its target generation after source and permission checks.
+
+        Args:
+            intent: Saved Django-owned request context, options and original input descriptor.
+            user_id: Current initiating user identity whose document permission must be checked.
+            origin_reference: Stable original admission identity retained with the application.
+            route_revision: Saved route revision identifying the accepted integration semantics.
+            snapshot_token: Optional existing snapshot ownership token to complete during registration.
+            admission_evidence: Saved cohort/options/source evidence bound before publication.
+        """
+        from documents import ocr_general
+
         context = intent["context"]
         if context["purpose"] != "authoritative" or not route_revision:
             raise CoordinationConflict("G1_AUTHORITATIVE_REQUIRED")
         document_id = int(context["document_id"])
+        media_types = ocr_general.media_types_for_intent(intent, route_revision)
         raw = json.dumps(intent, sort_keys=True, separators=(",", ":"), allow_nan=False)
         existing = (
             OcrApplication.objects.using(self.using)
@@ -256,7 +348,7 @@ class CoordinationStore:
                     raise CoordinationConflict("G1_INTENT_CONFLICT")
                 return existing
         if snapshot_token is None:
-            self._eligible(document_id, user_id)
+            self._eligible(document_id, user_id, media_types=media_types)
         token = snapshot_token or self._begin(
             [document_id],
             kind="snapshot",
@@ -264,7 +356,7 @@ class CoordinationStore:
             admission=True,
         )
         try:
-            document = self._eligible(document_id, user_id)
+            document = self._eligible(document_id, user_id, media_types=media_types)
             digest = source_digest(document.source_path)
             if digest != intent["input"]["digest"]:
                 raise CoordinationConflict("G1_SOURCE_CHANGED")
@@ -277,7 +369,7 @@ class CoordinationStore:
                     .get(pk=token)
                 )
                 self._owned(targets, mutation)
-                self._eligible(document_id, user_id)
+                self._eligible(document_id, user_id, media_types=media_types)
                 if target.admission_frozen or target.deleted:
                     raise CoordinationConflict("G1_ADMISSION_FROZEN")
                 generation = target.generation + 1
@@ -331,6 +423,13 @@ class CoordinationStore:
             raise
 
     def ready(self, request_id, receipt_id, evidence):
+        """Bind a committed non-quarantined receipt and immutable staged evidence to a pending application.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            receipt_id: Committed received receipt row identity.
+            evidence: Durable receipt, input, output or continuation evidence to validate.
+        """
         application = OcrApplication.objects.using(self.using).get(pk=request_id)
         with transaction.atomic(using=self.using):
             self._targets([application.target_id])
@@ -368,6 +467,11 @@ class CoordinationStore:
             return application
 
     def claim(self, request_id):
+        """Revalidate current generation, permission, receipt and source before allocating canonical writer ownership.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         application = OcrApplication.objects.using(self.using).get(pk=request_id)
         rejection = None
         with transaction.atomic(using=self.using):
@@ -411,7 +515,13 @@ class CoordinationStore:
                 rejection = "G1_SUPERSEDED"
             else:
                 try:
-                    self._eligible(application.selected_pk, application.initiator_pk)
+                    from documents import ocr_general
+
+                    self._eligible(
+                        application.selected_pk,
+                        application.initiator_pk,
+                        media_types=ocr_general.media_types_for_attempt(attempt),
+                    )
                 except CoordinationConflict as error:
                     rejection = str(error)
             if rejection:
@@ -445,7 +555,10 @@ class CoordinationStore:
         if rejection:
             raise CoordinationConflict(rejection)
         try:
-            document = self._document(application.selected_pk)
+            document = self._document(
+                application.selected_pk,
+                media_types=ocr_general.media_types_for_attempt(attempt),
+            )
             if source_digest(document.source_path) != application.source_sha256:
                 raise CoordinationConflict("G1_SOURCE_CHANGED")
         except CoordinationConflict:
@@ -467,6 +580,12 @@ class CoordinationStore:
         return token
 
     def reject_before_claim(self, request_id, *, reason):
+        """Supersede pending pre-effect work with a recorded rejection without acquiring a canonical writer.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            reason: Bounded safe hold/rejection classification.
+        """
         application = OcrApplication.objects.using(self.using).get(pk=request_id)
         with transaction.atomic(using=self.using):
             self._targets([application.target_id])
@@ -488,6 +607,13 @@ class CoordinationStore:
             application.save(using=self.using, update_fields=["state", "evidence"])
 
     def applied(self, request_id, token, evidence):
+        """Mark applied and release ownership only after matching continuation-complete and parser-cleanup evidence.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            token: Current mutation/continuation ownership token.
+            evidence: Durable receipt, input, output or continuation evidence to validate.
+        """
         application = OcrApplication.objects.using(self.using).get(pk=request_id)
         with transaction.atomic(using=self.using):
             targets = self._targets([application.target_id])
@@ -521,6 +647,14 @@ class CoordinationStore:
             self._complete(targets, mutation, evidence)
 
     def application_checkpoint(self, request_id, token, phase, evidence=None):
+        """Enforce claimed-to-effects_started-to-continuation_complete ordering under target and mutation locks.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            token: Current mutation/continuation ownership token.
+            phase: Required next durable application phase.
+            evidence: Durable receipt, input, output or continuation evidence to validate.
+        """
         application = OcrApplication.objects.using(self.using).get(pk=request_id)
         with transaction.atomic(using=self.using):
             targets = self._targets([application.target_id])
@@ -560,6 +694,12 @@ class CoordinationStore:
             mutation.save(using=self.using, update_fields=["evidence"])
 
     def interrupted(self, token, *, reason):
+        """Retain target ownership and mark linked mutations/applications recovery_required when effects are uncertain.
+
+        Args:
+            token: Current mutation/continuation ownership token.
+            reason: Bounded safe hold/rejection classification.
+        """
         mutation = OcrMutation.objects.using(self.using).get(pk=token)
         with transaction.atomic(using=self.using):
             targets = self._targets(mutation.roots)
@@ -581,6 +721,11 @@ class CoordinationStore:
             )
 
     def inspect(self, root_pk):
+        """Return current coordination identity/state without changing target ownership.
+
+        Args:
+            root_pk: Canonical root primary key.
+        """
         target = OcrMutationTarget.objects.using(self.using).get(pk=root_pk)
         return {
             "root_pk": target.pk,
@@ -592,6 +737,12 @@ class CoordinationStore:
         }
 
     def assert_owner(self, token, document_ids):
+        """Require selected roots to remain within the current token's generation-bound root set.
+
+        Args:
+            token: Current mutation/continuation ownership token.
+            document_ids: Selected canonical document IDs resolved to their root targets.
+        """
         mutation = OcrMutation.objects.using(self.using).get(pk=token)
         if not set(self._roots(document_ids)).issubset(mutation.roots):
             raise CoordinationConflict("G1_ROOT_SET_EXPANSION")
@@ -604,11 +755,17 @@ class CoordinationStore:
 
 
 def source_digest(path):
+    """Stream the original or canonical artifact SHA-256 without loading document bytes into memory.
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+    """
     with Path(path).open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def process_identity():
+    """Capture Linux host, boot, PID namespace and process start identity for stopped-owner proof."""
     return {
         "host": socket.gethostname(),
         "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
@@ -620,6 +777,8 @@ def process_identity():
 
 @dataclass
 class MutationScope:
+    """Current original-writer token and local completion/failure evidence."""
+
     token: object
     failed: bool = False
     completed: bool = False
@@ -627,11 +786,20 @@ class MutationScope:
 
 
 def coordination_enabled():
+    """Read the existing canonical coordination capability gate."""
     return getattr(settings, "OCR_G1_ENABLED", False)
 
 
 @contextmanager
 def mutation_scope(document_ids, *, kind, explicit=False, token=None):
+    """Acquire or reuse a root-bound writer fence and retain interrupted/uncertain continuations.
+
+    Args:
+        document_ids: Selected canonical document IDs resolved to their root targets.
+        kind: Original writer/mutation classification.
+        explicit: Whether the caller must explicitly prove continuation completion before releasing ownership.
+        token: Current mutation/continuation ownership token.
+    """
     if not coordination_enabled():
         yield None
         return
@@ -657,18 +825,25 @@ def mutation_scope(document_ids, *, kind, explicit=False, token=None):
 
 
 def mutation_failed():
+    """Mark the current writer scope failed so it cannot be released as successful."""
     current = _current.get()
     if current is not None:
         current.failed = True
 
 
 def mutation_completed():
+    """Mark the current original continuation complete for its enclosing owner."""
     current = _current.get()
     if current is not None:
         current.completed = True
 
 
 def assert_current_owner(document_ids):
+    """Validate selected document roots against the current writer scope when present.
+
+    Args:
+        document_ids: Selected canonical document IDs resolved to their root targets.
+    """
     current = _current.get()
     if current is not None:
         CoordinationStore().assert_owner(current.token, document_ids)
