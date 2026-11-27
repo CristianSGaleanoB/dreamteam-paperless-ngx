@@ -50,15 +50,15 @@ Django integration or OCR behavior is introduced here.
 
 ## Query operations
 
-| US-024 schema / operation | ACL model / method |
-| --- | --- |
-| TEXT, TITLE, ADVANCED, MORE_LIKE candidates | `SearchCandidatesRequest`, `SearchMode`, `SearchCandidatesAsync` |
-| Sort | `SearchSort`, `SearchSortField`, `SearchSortDirection` |
-| CandidateHit / CandidateCount | `CandidateHit`, `CandidateCount`, `CandidateCountRelation` |
-| SearchCandidatesResponse | `SearchCandidatesResponse` |
-| SuggestTermsRequest / Response / TermSuggestion | Same-named models, `SuggestTermsAsync` |
-| SuggestionSupportRequest / Response | Same-named models, `GetSuggestionSupportAsync` |
-| GetHighlightsRequest / Response / HighlightHit / HighlightFields | Same-named models, `GetHighlightsAsync` |
+| US-024 schema / operation                                        | ACL model / method                                               |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| TEXT, TITLE, ADVANCED, MORE_LIKE candidates                      | `SearchCandidatesRequest`, `SearchMode`, `SearchCandidatesAsync` |
+| Sort                                                             | `SearchSort`, `SearchSortField`, `SearchSortDirection`           |
+| CandidateHit / CandidateCount                                    | `CandidateHit`, `CandidateCount`, `CandidateCountRelation`       |
+| SearchCandidatesResponse                                         | `SearchCandidatesResponse`                                       |
+| SuggestTermsRequest / Response / TermSuggestion                  | Same-named models, `SuggestTermsAsync`                           |
+| SuggestionSupportRequest / Response                              | Same-named models, `GetSuggestionSupportAsync`                   |
+| GetHighlightsRequest / Response / HighlightHit / HighlightFields | Same-named models, `GetHighlightsAsync`                          |
 
 IDs and counts use `long`. Candidate rank also uses `long` to avoid an artificial
 32-bit traversal limit (the schema does not specify an integer format for rank).
@@ -145,12 +145,12 @@ error, not a new US-024 service error code. Pre-canceled calls return canceled t
 All query operations send POST to canonical absolute paths, using the origin even
 if BaseAddress contains a path prefix:
 
-| Method | Path | Response reader |
-| --- | --- | --- |
-| SearchCandidatesAsync | /api/v1/search/candidates | ReadCandidates |
-| SuggestTermsAsync | /api/v1/search/suggestions | ReadSuggestions |
-| GetSuggestionSupportAsync | /api/v1/search/suggestions/supporting-documents | ReadSupport |
-| GetHighlightsAsync | /api/v1/search/highlights | ReadHighlights |
+| Method                    | Path                                            | Response reader |
+| ------------------------- | ----------------------------------------------- | --------------- |
+| SearchCandidatesAsync     | /api/v1/search/candidates                       | ReadCandidates  |
+| SuggestTermsAsync         | /api/v1/search/suggestions                      | ReadSuggestions |
+| GetSuggestionSupportAsync | /api/v1/search/suggestions/supporting-documents | ReadSupport     |
+| GetHighlightsAsync        | /api/v1/search/highlights                       | ReadHighlights  |
 
 `SearchJson.Serialize` builds application/json UTF-8 bodies. The corresponding
 reader strictly validates HTTP 200 payloads. Every other status, including 204,
@@ -179,23 +179,23 @@ unknown codes and incompatible status/code combinations are rejected. Message an
 details are validated then discarded. No remote text, query, token, content, reason
 phrase or exception message is exposed or logged.
 
-| HTTP / condition | Canonical code | SearchErrorKind |
-| --- | --- | --- |
-| 400 | INVALID_MODE, INVALID_QUERY, QUERY_TOO_LONG, INVALID_DATE, INVALID_NUMBER, INVALID_CURSOR | InvalidRequest |
-| 401 | UNAUTHENTICATED_SERVICE | ServiceUnauthenticated |
-| 403 | FORBIDDEN_SERVICE | ServiceForbidden |
-| 410 | CURSOR_EXPIRED | CursorExpired |
-| 429 | OVERLOADED | Overloaded |
-| 500 | INTERNAL_ERROR | ServerFailure |
-| 503 | SERVICE_UNAVAILABLE | Unavailable |
-| 504 | TIMEOUT | RemoteTimeout |
-| Other non-200 status | None | UnexpectedStatus |
-| Invalid HTTP 200 JSON/schema/UTF-8 | None | InvalidResponse |
-| Invalid canonical error body or status/code combination | None | InvalidErrorResponse |
-| HTTP or I/O exception | None | TransportFailure |
-| Adapter deadline reached | None | LocalTimeout |
-| Non-caller cancellation not caused by the deadline | None | RequestInterrupted |
-| Response exceeds configured bytes | None | ResponseTooLarge |
+| HTTP / condition                                        | Canonical code                                                                            | SearchErrorKind        |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------- |
+| 400                                                     | INVALID_MODE, INVALID_QUERY, QUERY_TOO_LONG, INVALID_DATE, INVALID_NUMBER, INVALID_CURSOR | InvalidRequest         |
+| 401                                                     | UNAUTHENTICATED_SERVICE                                                                   | ServiceUnauthenticated |
+| 403                                                     | FORBIDDEN_SERVICE                                                                         | ServiceForbidden       |
+| 410                                                     | CURSOR_EXPIRED                                                                            | CursorExpired          |
+| 429                                                     | OVERLOADED                                                                                | Overloaded             |
+| 500                                                     | INTERNAL_ERROR                                                                            | ServerFailure          |
+| 503                                                     | SERVICE_UNAVAILABLE                                                                       | Unavailable            |
+| 504                                                     | TIMEOUT                                                                                   | RemoteTimeout          |
+| Other non-200 status                                    | None                                                                                      | UnexpectedStatus       |
+| Invalid HTTP 200 JSON/schema/UTF-8                      | None                                                                                      | InvalidResponse        |
+| Invalid canonical error body or status/code combination | None                                                                                      | InvalidErrorResponse   |
+| HTTP or I/O exception                                   | None                                                                                      | TransportFailure       |
+| Adapter deadline reached                                | None                                                                                      | LocalTimeout           |
+| Non-caller cancellation not caused by the deadline      | None                                                                                      | RequestInterrupted     |
+| Response exceeds configured bytes                       | None                                                                                      | ResponseTooLarge       |
 
 Allowed 400 codes are operation-specific: suggestions and support accept only
 INVALID_QUERY/INVALID_CURSOR; highlights accepts the text-query validation codes but
