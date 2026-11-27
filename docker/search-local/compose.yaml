@@ -1,0 +1,242 @@
+# Local development only: Paperless -> Search ACL -> Search Service -> Elasticsearch.
+# Start it with "bash stack.sh up"; see README.md.
+name: claude-search-local
+
+x-images:
+  # Paperless 3.2.1, the version of this branch.
+  paperless: &paperless-image ghcr.io/paperless-ngx/paperless-ngx@sha256:5fa76604a81df6945086e0837b14b56543d137e8ce4f311cc5d9ebe907e74e79
+
+# Paperless and Search must resolve "today" with the same calendar.
+x-time-zone: &time-zone ${PAPERLESS_TIME_ZONE:-UTC}
+x-authority: &authority https://keycloak:8443/realms/paperless-search
+
+x-search: &search
+  image: claude-search-local/search:dev
+  environment: &search-environment
+    ASPNETCORE_ENVIRONMENT: Development
+    ASPNETCORE_HTTP_PORTS: ""
+    ASPNETCORE_HTTPS_PORTS: "8443"
+    ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/server.crt
+    ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /certs/server.key
+    SSL_CERT_FILE: /certs/ca.crt
+    Logging__LogLevel__Default: Information
+    SearchEngine__Endpoint: http://elasticsearch:9200
+    # A 1000-hit candidate page can exceed the 1 MiB default.
+    SearchEngine__MaxResponseBytes: "8388608"
+    SearchIndex__ReadAlias: paperless-search-read
+    SearchIndex__WriteAlias: paperless-search-write
+    SearchIndex__Language: en
+  volumes:
+    - ./.local/certs:/certs:ro
+
+services:
+  # One-shot tools used by stack.sh.
+  secrets:
+    profiles: [tools]
+    image: *paperless-image
+    entrypoint: [sh, /scripts/generate-secrets.sh]
+    working_dir: /out
+    volumes:
+      - ./generate-secrets.sh:/scripts/generate-secrets.sh:ro
+      - ./.local:/out
+
+  provision:
+    profiles: [tools]
+    image: *paperless-image
+    entrypoint:
+      - python3
+      - /tools/search_iam_provision.py
+      - --keycloak-url=https://keycloak:8443
+      - --realm=paperless-search
+      - --ca-file=/certs/ca.crt
+      - --admin-user=admin
+      - --admin-password-file=/secrets/keycloak-admin-password
+      - --django-secret-file=/secrets/django-search-secret
+      - --acl-secret-file=/secrets/acl-search-secret
+    volumes:
+      - ../../../search-service/tools:/tools:ro
+      - ./.local/certs:/certs:ro
+      - ./.local/secrets:/secrets:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_HOSTNAME: https://keycloak:8443
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /certs/server.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /certs/server.key
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_SCHEME: http
+    env_file:
+      - path: ./.local/env/keycloak.env
+        required: false
+    volumes:
+      - ./realm.json:/opt/keycloak/data/import/realm.json:ro
+      - ./.local/certs:/certs:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q UP <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  elasticsearch:
+    image: search-service-elasticsearch:8.19.0-icu
+    build: ../../../search-service/docker/elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://localhost:9200"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  # Valkey for the Search stream. Search shares this network namespace because
+  # its consumer only accepts a plaintext broker on loopback (Development).
+  search-broker:
+    image: valkey/valkey:9-alpine
+    networks:
+      default:
+        aliases: [search]
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  search-init:
+    <<: *search
+    pull_policy: never
+    command: [--initialize-search-index]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  search-api:
+    <<: *search
+    build: ../../../search-service
+    network_mode: service:search-broker
+    environment:
+      <<: *search-environment
+      SearchAuthentication__Enabled: "true"
+      SearchAuthentication__Authority: *authority
+      SearchAuthentication__Audience: search-service
+      SearchAuthentication__Scope: search.query
+      SearchAuthentication__ClientId: paperless-acl-search
+      SearchAuthentication__QueryTimeZone: *time-zone
+      IndexingConsumer__Enabled: "true"
+      IndexingConsumer__Host: 127.0.0.1
+      IndexingConsumer__Tls: "false"
+      IndexingConsumer__AllowInsecureLocal: "true"
+      IndexingConsumer__Consumer: search-local
+      IndexingConsumer__PollMilliseconds: "500"
+    env_file:
+      - path: ./.local/env/search.env
+        required: false
+    depends_on:
+      search-broker:
+        condition: service_healthy
+      search-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    healthcheck: &tls-port-healthcheck
+      test: [CMD, bash, -c, "</dev/tcp/127.0.0.1/8443"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Search-only ACL: the historical OCR adapters stay off.
+  acl:
+    image: claude-search-local/acl:dev # built by stack.sh
+    pull_policy: never
+    environment:
+      ASPNETCORE_URLS: https://+:8443
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/server.crt
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /certs/server.key
+      SSL_CERT_FILE: /certs/ca.crt
+      Acl__Historical__Enabled: "false"
+      Acl__Search__Enabled: "true"
+      Acl__Search__BaseUrl: https://search:8443
+      Acl__Search__Authentication__Enabled: "true"
+      Acl__Search__Authentication__TokenEndpoint: https://keycloak:8443/realms/paperless-search/protocol/openid-connect/token
+      Acl__Search__Authentication__ClientId: paperless-acl-search
+      Acl__Search__Authentication__Scope: search.query
+      Acl__SearchInbound__Enabled: "true"
+      Acl__SearchInbound__Authority: *authority
+      Acl__SearchInbound__Audience: paperless-search-acl
+      Acl__SearchInbound__ClientId: paperless-django-search
+      Acl__SearchInbound__DispatchScope: search.request
+      Acl__SearchInbound__ClockSkewSeconds: "30"
+      Acl__SearchInbound__MetadataTimeoutSeconds: "10"
+      Acl__SearchInbound__RefreshIntervalSeconds: "60"
+      Acl__SearchInbound__AutomaticRefreshIntervalSeconds: "3600"
+    env_file:
+      - path: ./.local/env/acl.env
+        required: false
+    volumes:
+      - ./.local/certs:/certs:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck: *tls-port-healthcheck
+
+  paperless-broker:
+    image: valkey/valkey:9-alpine
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # The stock image with this branch's src/ copied over it. SQLite database.
+  webserver:
+    image: claude-search-local/paperless:dev
+    build:
+      context: ../../src
+      args:
+        BASE: *paperless-image
+      dockerfile_inline: |
+        ARG BASE
+        FROM $${BASE}
+        COPY . /usr/src/paperless/src/
+    ports:
+      - "127.0.0.1:${SEARCH_LOCAL_PORT:-28000}:8000"
+    environment:
+      PAPERLESS_REDIS: redis://paperless-broker:6379
+      PAPERLESS_TIME_ZONE: *time-zone
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_SEARCH_ACL_ENABLED: "true"
+      PAPERLESS_SEARCH_ACL_URL: https://acl:8443
+      PAPERLESS_SEARCH_ACL_AUTHORITY: *authority
+      PAPERLESS_SEARCH_ACL_SECRET_FILE: /run/search-local/django-search-secret
+      PAPERLESS_SEARCH_ACL_CA_FILE: /run/search-local/ca.crt
+      PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS: "15"
+    env_file:
+      - path: ./.local/env/paperless.env
+        required: false
+    volumes:
+      - ./.local/certs/ca.crt:/run/search-local/ca.crt:ro
+      - ./.local/secrets/django-search-secret:/run/search-local/django-search-secret:ro
+      # Dev-only seed and smoke test.
+      - ./dev:/opt/search-local:ro
+    depends_on:
+      paperless-broker:
+        condition: service_healthy
+      acl:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://localhost:8000"]
+      interval: 5s
+      timeout: 5s
+      retries: 90

@@ -1,0 +1,2 @@
+# These files are executed inside Linux containers: no CRLF on Windows checkouts.
+* text eol=lf
