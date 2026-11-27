@@ -35,6 +35,7 @@ public sealed class G5Contracts
     public IReadOnlySet<string> CloudInputMediaTypes { get; }
     private readonly Dictionary<string, CloudExecutionBinding> cloudPolicies = new(StringComparer.Ordinal);
     private readonly bool localPoliciesEnabled;
+    public Func<string, CloudExecutionBinding?>? TrustedCloudPolicy { private get; set; }
 
     /// <summary>Validates cloud intent without local pins; old local intent remains disabled in this instance.</summary>
     public static G5Contracts ForCloud(string directory, IEnumerable<CloudExecutionBinding> cloudBindings)
@@ -146,9 +147,11 @@ public sealed class G5Contracts
             throw new ContractException("PROFILE_BINDING");
         if (schema == CloudSchemaId)
         {
-            if (cloudPolicies.Count == 0) throw new ContractException("CLOUD_POLICY_DISABLED");
+            if (cloudPolicies.Count == 0 && TrustedCloudPolicy is null) throw new ContractException("CLOUD_POLICY_DISABLED");
             var policy = value.GetProperty("execution_policy").Deserialize<CloudExecutionPolicy>() ?? throw new ContractException("CLOUD_POLICY_BINDING");
-            if (!cloudPolicies.TryGetValue(policy.ManifestDigest, out var binding) || binding.Policy != policy ||
+            cloudPolicies.TryGetValue(policy.ManifestDigest, out var binding);
+            binding ??= TrustedCloudPolicy?.Invoke(policy.ManifestDigest);
+            if (binding is null || binding.Policy != policy ||
                 binding.EngineManifestDigest != value.GetProperty("engine_manifest").GetProperty("digest").GetString())
                 throw new ContractException("CLOUD_POLICY_BINDING");
         }

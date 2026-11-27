@@ -36,6 +36,7 @@ credits, community links and installation references are preserved afterward und
 - [Clone and workspace](#clone-and-workspace)
 - [Integrated deployment](#integrated-deployment)
 - [Web access and user management](#web-access-and-user-management)
+- [User Management and Account Recovery](#user-management-and-account-recovery)
 - [Use Local OCR](#use-local-ocr)
 - [Optional Azure Cloud OCR](#optional-azure-cloud-ocr)
 - [Daily operations and logs](#daily-operations-and-logs)
@@ -219,36 +220,92 @@ saved integration; it does not switch that installation back to standalone.
 
 ### Web access and user management
 
-The default UI is **[http://localhost:18000](http://localhost:18000)**. Setup generates
-an initial `admin` password. From `paperless-ngx/`, read it only in your local terminal:
+The default UI is **[http://localhost:18000](http://localhost:18000)**, or the port saved
+at setup. See [User Management and Account Recovery](#user-management-and-account-recovery)
+for initial credentials, additional accounts and password recovery.
+
+### User Management and Account Recovery
+
+These instructions apply to both standalone and integrated Docker deployments.
+Run all commands below from the **Paperless repository root** (`paperless-ngx/`),
+using the same state/project overrides as your installation. Administrative commands
+require a running Paperless installation and authorized Docker access. Always use
+`./scripts/docker/container.sh webserver` to resolve the running service; it supports
+custom saved Compose project names without hardcoded container names.
+
+#### Initial administrator account
+
+Setup generates the initial `admin` credentials. Paperless automatically creates that
+administrator during the first startup with an empty database. Retrieve the generated
+credentials only in your local terminal:
 
 ```bash
 state=$(./scripts/docker/paths.sh)
 cat "$state/login.txt"
 ```
 
-Never share this file/output. `login.txt` records the initial account and URL; changing
-the password in Paperless does not update it. Do not edit integrity-tracked generated
-files or reset database volumes to change a password.
+`login.txt` contains the initial credentials and URL; it may not reflect subsequent
+password changes. Changing a password in Paperless does not update this file.
+Never share or commit credentials, this file or its output. Do not edit
+integrity-tracked generated files or reset database volumes to change a password.
 
-To manage users, sign in as administrator, open **Users & Groups**, choose **Add User**,
-enter username/password, assign needed groups/permissions, keep **Active** enabled and
-save. Edit existing users from the same list. **Admin** enables administrative screens;
-**Superuser** grants all object permissions. Use the access level the collaborator needs.
-For interactive local account recovery or an additional superuser:
+#### Create a regular user
+
+1. Open **http://localhost:18000** (or your configured port) and sign in with an
+   administrator account.
+2. In the sidebar, under **Administration**, open **Users & Groups**.
+3. In **Users**, choose **Add User** and enter the username and password.
+4. Assign the required **Groups** and **Permissions**, keep **Active** enabled and
+   choose **Save**. Follow the principle of least privilege: grant only the access
+   needed, leaving **Admin** and **Superuser** disabled for regular users.
+
+Edit existing users from the same list. **Admin** enables administrative screens
+(system status, logs and the Django backend); **Superuser** grants all permissions
+and access to all objects.
+
+#### Create an additional administrator
+
+To create an additional account with full administrative privileges:
 
 ```bash
-docker exec -it --user paperless \
-    "$(./scripts/docker/container.sh webserver)" \
-    python3 manage.py createsuperuser
-
-docker exec -it --user paperless \
-    "$(./scripts/docker/container.sh webserver)" \
-    python3 manage.py changepassword admin
+docker exec -it "$(./scripts/docker/container.sh webserver)" \
+  python3 manage.py createsuperuser
 ```
 
-Choose a new username for an additional account. Enter passwords interactively.
-These account changes require no image rebuild or OCR restart.
+The command interactively requests a username, email address and password. Choose a
+new username for the additional account and enter the password interactively.
+
+#### Change or recover a user's password
+
+```bash
+docker exec -it "$(./scripts/docker/container.sh webserver)" \
+  python3 manage.py changepassword admin
+```
+
+Replace `admin` with the username of the account requiring a password change. The
+command prompts for the new password interactively; the old password is not required.
+To explicitly run either management command as the application OS user, add
+`--user paperless` after `-it`.
+
+#### List existing users
+
+This read-only administrative command lists only usernames, superuser status and
+active status:
+
+```bash
+docker exec -it "$(./scripts/docker/container.sh webserver)" \
+  python3 manage.py shell -c \
+  "from django.contrib.auth import get_user_model; print(list(get_user_model().objects.values('username', 'is_superuser', 'is_active')))"
+```
+
+Do not extend the output to include passwords, password hashes, tokens or other
+sensitive information.
+
+Paperless owns application users, groups, permissions and authentication. OCR Service
+and its Keycloak infrastructure do not manage Paperless application users. Accounts
+are persisted in **Paperless PostgreSQL** and survive normal container recreation and
+restart when persistent database volumes are preserved. User management requires no
+image rebuild or container restart.
 
 ### Use Local OCR
 

@@ -93,8 +93,11 @@ public static class OcrConnectorServices
         services.AddSingleton(sp =>
         {
             var o = sp.GetRequiredService<IOptions<OcrConnectorOptions>>().Value;
-            return new OcrEventContracts(o.CatalogRoot, o.EngineDigest, string.IsNullOrEmpty(o.MultiformatEngineDigest) ? null : o.MultiformatEngineDigest,
+            var contracts = new OcrEventContracts(o.CatalogRoot, o.EngineDigest, string.IsNullOrEmpty(o.MultiformatEngineDigest) ? null : o.MultiformatEngineDigest,
                 o.CloudPolicyDigests.Select(digest => new CloudExecutionBinding(new("azure-document-intelligence", 1, digest), digest)));
+            if (configuration.GetValue<bool>("Acl:AzureAdministration:Enabled"))
+                contracts.TrustedCloudPolicy = sp.GetRequiredService<AzureConfigurationClient>().FindBinding;
+            return contracts;
         });
         services.AddSingleton<OcrFileArtifacts>();
         services.AddSingleton<IOcrConnectorArtifacts>(sp => sp.GetRequiredService<OcrFileArtifacts>());

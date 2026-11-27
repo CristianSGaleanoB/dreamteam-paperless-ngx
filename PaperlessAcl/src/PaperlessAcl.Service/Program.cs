@@ -11,6 +11,8 @@ var builder = WebApplication.CreateBuilder(args);
 var options = builder.Services.AddHistoricalOcr(builder.Configuration, builder.Environment);
 var processingEnabled = builder.Services.AddOcrConnectorAuthentication(builder.Configuration);
 if (processingEnabled) builder.Services.AddOcrConnector(builder.Configuration);
+var azureAdministration = processingEnabled && builder.Configuration.GetValue<bool>("Acl:AzureAdministration:Enabled");
+if (azureAdministration) AzureConfigurationClient.Register(builder.Services, builder.Configuration);
 var comparisonEnabled = builder.Services.AddOcrComparison(builder.Configuration, processingEnabled);
 var reprocessEnabled = builder.Services.AddOcrReprocessing(builder.Configuration, processingEnabled);
 var intakeEnabled = builder.Services.AddG4Intake(builder.Configuration, processingEnabled);
@@ -31,6 +33,7 @@ app.MapOcrConnector(processingEnabled);
 app.MapOcrComparison(comparisonEnabled);
 app.MapOcrReprocessing(reprocessEnabled);
 app.MapG4Intake(intakeEnabled);
+if (azureAdministration) AzureConfigurationClient.Map(app);
 
 if (options is not null)
     app.Logger.LogInformation(
