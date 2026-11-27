@@ -19,17 +19,24 @@ import httpx
 import pytest
 from django.contrib.auth.models import Permission
 from guardian.shortcuts import assign_perm
+from guardian.shortcuts import remove_perm
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from documents.models import Document
+from documents.models import Note
 from documents.search import SearchMode
 from documents.search import TantivyBackend
 from documents.search import get_backend
 from documents.search_acl import search_document_ids
+from documents.tests.factories import CorrespondentFactory
 from documents.tests.factories import DocumentFactory
 from documents.tests.factories import DocumentTypeFactory
+from documents.tests.factories import TagFactory
 from documents.tests.factories import UserFactory
 from paperless.settings.search_acl import SearchAclSettings
+from paperless_ai.ai_classifier import _fulltext_similar_documents
+from paperless_ai.ai_classifier import get_taxonomy_context
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,29 +45,36 @@ if TYPE_CHECKING:
     from pytest_httpx import HTTPXMock
     from pytest_mock import MockerFixture
 
-    from documents.models import Document
-
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("_search_index")]
 
 SECRET = "client-secret-value"
 TOKEN = "access-token-value"
 TOKEN_URL = "https://keycloak.test/realms/paperless/protocol/openid-connect/token"
-CANDIDATES_URL = "https://acl.test/api/v1/search/candidates"
+ACL_URL = "https://acl.test/api/v1/search"
 
 
 class FakeAcl:
-    """The token endpoint and the ACL candidate route behind pytest-httpx."""
+    """The token endpoint and the ACL search routes behind pytest-httpx."""
 
     def __init__(self) -> None:
         self.pages: list[list[int]] = [[]]
+        self.highlights: dict[int, dict[str, str]] = {}
+        self.suggestions: list[list[str]] = [[]]
+        self.support: dict[str, list[list[int]]] = {}
         self.override: httpx.Response | Exception | None = None
+        self.overrides: dict[str, httpx.Response | Exception] = {}
+        self.on_request = lambda operation, body: None
         self.token_override: httpx.Response | None = None
         self.token_requests: list[httpx.Request] = []
         self.requests: list[httpx.Request] = []
+        self.calls: list[tuple[str, dict]] = []
 
     @property
     def bodies(self) -> list[dict]:
         return [json.loads(request.content) for request in self.requests]
+
+    def sent(self, operation: str) -> list[dict]:
+        return [body for called, body in self.calls if called == operation]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if str(request.url) == TOKEN_URL:
@@ -69,19 +83,59 @@ class FakeAcl:
                 200,
                 json={"access_token": TOKEN, "token_type": "Bearer"},
             )
-        assert str(request.url) == CANDIDATES_URL
-        self.requests.append(request)
-        if isinstance(self.override, Exception):
-            raise self.override
-        if self.override is not None:
-            return self.override
-        cursor = json.loads(request.content).get("cursor")
-        index = int(cursor.removeprefix("page-")) if cursor else 0
-        has_more = index + 1 < len(self.pages)
-        return page_response(
-            self.pages[index],
-            f"page-{index + 1}" if has_more else None,
+        assert str(request.url).startswith(f"{ACL_URL}/")
+        operation = str(request.url).removeprefix(f"{ACL_URL}/")
+        body = json.loads(request.content)
+        self.calls.append((operation, body))
+        if operation == "candidates":
+            self.requests.append(request)
+        self.on_request(operation, body)
+        override = self.overrides.get(operation, self.override)
+        if isinstance(override, Exception):
+            raise override
+        if override is not None:
+            return override
+        if operation == "candidates":
+            return page_response(*self._page(self.pages, body))
+        if operation == "highlights":
+            hits = [
+                {"rootDocumentId": i, "highlights": self.highlights[i]}
+                for i in body["rootDocumentIds"]
+                if i in self.highlights
+            ]
+            return httpx.Response(200, json={"hits": hits})
+        if operation == "suggestions":
+            words, cursor = self._page(self.suggestions, body)
+            return httpx.Response(
+                200,
+                json={
+                    "sessionToken": "session",
+                    "expiresAt": "2030-01-01T00:00:00Z",
+                    "suggestions": [
+                        {"term": word, "termToken": f"token-{word}"} for word in words
+                    ],
+                    "hasMore": cursor is not None,
+                    "nextCursor": cursor,
+                },
+            )
+        assert operation == "suggestions/supporting-documents"
+        assert body["sessionToken"] == "session"
+        word = body["termToken"].removeprefix("token-")
+        ids, cursor = self._page(self.support.get(word, [[]]), body)
+        return httpx.Response(
+            200,
+            json={
+                "rootDocumentIds": ids,
+                "hasMore": cursor is not None,
+                "nextCursor": cursor,
+            },
         )
+
+    @staticmethod
+    def _page(pages: list[list], body: dict) -> tuple[list, str | None]:
+        cursor = body.get("cursor")
+        index = int(cursor.removeprefix("page-")) if cursor else 0
+        return pages[index], f"page-{index + 1}" if index + 1 < len(pages) else None
 
 
 def page_response(ids: list[int], next_cursor: str | None) -> httpx.Response:
@@ -287,7 +341,8 @@ class TestCandidateContract:
             "page-2",
         ]
         assert len({r.headers["X-Correlation-Id"] for r in acl.requests}) == 1
-        assert len(acl.token_requests) == 1
+        # One token for the candidate traversal, one for the highlights
+        assert len(acl.token_requests) == 2
 
     @pytest.mark.parametrize(
         ("ordering", "sort"),
@@ -709,24 +764,626 @@ class TestQueryErrors:
         assert httpx_mock.get_requests() == []
 
 
+def hit_of(response, index: int = 0) -> dict:
+    return response.data["results"][index]["__search_hit__"]
+
+
 class TestHighlights:
-    def test_local_highlights_are_added_without_dropping_unmatched_candidates(
+    @pytest.mark.parametrize(
+        ("param", "mode"),
+        [("text", "TEXT"), ("title_search", "TITLE"), ("query", "ADVANCED")],
+    )
+    def test_only_the_authorized_page_is_requested(
+        self,
+        acl: FakeAcl,
+        no_tantivy_ids,
+        corpus: dict,
+        mocker: MockerFixture,
+        param: str,
+        mode: str,
+    ) -> None:
+        local = mocker.patch.object(TantivyBackend, "highlight_hits")
+        acl.pages = [corpus["candidates"]]
+
+        response = client_for(corpus["user"]).get(
+            "/api/documents/",
+            {param: "invoice", "page_size": 2, "page": 2},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert acl.sent("highlights") == [
+            {
+                "mode": mode,
+                "queryText": "invoice",
+                "rootDocumentIds": corpus["visible"][2:],
+            },
+        ]
+        local.assert_not_called()
+
+    def test_hit_keeps_its_shape_and_only_the_match_marks(
         self,
         acl: FakeAcl,
         admin_client: APIClient,
     ) -> None:
-        indexed = DocumentFactory.create(content="a quarterly invoice")
-        get_backend().add_or_update(indexed)
-        not_indexed = DocumentFactory.create(content="invoice not yet indexed")
-        acl.pages = [[not_indexed.pk, indexed.pk]]
+        document = DocumentFactory.create(content="an <script> invoice & more")
+        Note.objects.create(document=document, note="pay the invoice")
+        bare = DocumentFactory.create()
+        acl.pages = [[document.pk, bare.pk]]
+        acl.highlights = {
+            document.pk: {
+                "content": "an <script> <em>invoice</em> &amp; more",
+                "notes": "pay the <b>invoice</b>",
+            },
+        }
+
+        response = admin_client.get("/api/documents/", {"query": "invoice"})
+
+        assert hit_of(response) == {
+            "score": 0.0,
+            "rank": 1,
+            "highlights": "an &lt;script&gt; <b>invoice</b> &amp; more",
+            "note_highlights": "pay the <b>invoice</b>",
+        }
+        assert hit_of(response, 1) == {
+            "score": 0.0,
+            "rank": 2,
+            "highlights": "",
+            "note_highlights": None,
+        }
+
+    def test_text_the_document_no_longer_contains_is_not_shown(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        document = DocumentFactory.create(content="the current invoice")
+        acl.pages = [[document.pk]]
+        acl.highlights = {
+            document.pk: {
+                "content": "removed secret <em>invoice</em>",
+                "notes": "deleted note about the <em>invoice</em>",
+            },
+        }
 
         response = admin_client.get("/api/documents/", {"text": "invoice"})
 
-        assert listed_ids(response) == [not_indexed.pk, indexed.pk]
-        first, second = (r["__search_hit__"] for r in response.data["results"])
-        assert (first["rank"], first["highlights"]) == (1, "")
-        assert second["rank"] == 2
-        assert "invoice" in second["highlights"]
+        assert hit_of(response)["highlights"] == ""
+        assert hit_of(response)["note_highlights"] is None
+
+    def test_the_newest_version_is_the_current_text(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        root = DocumentFactory.create(content="old words")
+        DocumentFactory.create(root_document=root, content="new words")
+        acl.pages = [[root.pk]]
+        acl.highlights = {root.pk: {"content": "<em>new</em> words"}}
+
+        response = admin_client.get("/api/documents/", {"text": "new"})
+
+        assert hit_of(response)["highlights"] == "<b>new</b> words"
+
+    def test_requests_hold_at_most_100_ids(
+        self,
+        acl: FakeAcl,
+        acl_settings: SearchAclSettings,
+        settings: Settings,
+        admin_client: APIClient,
+    ) -> None:
+        settings.SEARCH_ACL = replace(acl_settings, maximum_candidates=1000)
+        ids = [d.pk for d in DocumentFactory.create_batch(101)]
+        acl.pages = [ids]
+
+        response = admin_client.get(
+            "/api/documents/",
+            {"query": "invoice", "page_size": 101},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert [body["rootDocumentIds"] for body in acl.sent("highlights")] == [
+            ids[:100],
+            ids[100:],
+        ]
+
+    def test_an_empty_page_requests_nothing(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        response = admin_client.get("/api/documents/", {"query": "invoice"})
+
+        assert response.data["count"] == 0
+        assert acl.sent("highlights") == []
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            error_response(503, "SERVICE_UNAVAILABLE"),
+            httpx.ReadTimeout("slow"),
+            httpx.Response(200, json={}),
+            httpx.Response(200, json={"hits": [{"rootDocumentId": 1}]}),
+        ],
+        ids=["unavailable", "timeout", "no-hits", "no-fields"],
+    )
+    def test_failure_is_a_503_without_local_highlights(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+        mocker: MockerFixture,
+        failure,
+    ) -> None:
+        local = mocker.patch.object(TantivyBackend, "highlight_hits")
+        acl.pages = [[DocumentFactory.create().pk]]
+        acl.overrides["highlights"] = failure
+
+        response = admin_client.get("/api/documents/", {"query": "invoice"})
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        local.assert_not_called()
+
+
+def similar(client: APIClient, seed: int, **params):
+    return client.get("/api/documents/", {"more_like_id": seed, **params})
+
+
+class TestMoreLikeThis:
+    @pytest.fixture
+    def no_local_similarity(self, mocker: MockerFixture):
+        return mocker.patch.object(
+            TantivyBackend,
+            "more_like_this_ids",
+            side_effect=AssertionError("fell back to Tantivy"),
+        )
+
+    def test_list_and_selection_delegate_and_authorize_candidates(
+        self,
+        acl: FakeAcl,
+        no_local_similarity,
+        set_type_mock,
+        corpus: dict,
+    ) -> None:
+        seed = DocumentFactory.create(owner=corpus["user"]).pk
+        acl.pages = [[seed, *corpus["candidates"]]]
+        client = client_for(corpus["user"])
+
+        response = similar(client, seed, ordering="title")
+        edit = bulk_edit(client, {"more_like_id": seed})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert listed_ids(response) == corpus["visible"]
+        assert response.data["count"] == 3
+        assert hit_of(response)["highlights"] == ""
+        assert edit.status_code == status.HTTP_200_OK
+        assert sorted(set_type_mock.call_args.args[0]) == sorted(corpus["visible"])
+        assert acl.sent("candidates") == 2 * [
+            {"mode": "MORE_LIKE", "seedRootDocumentId": seed, "limit": 1000},
+        ]
+        assert acl.sent("highlights") == []
+
+    @pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
+    @pytest.mark.parametrize("seed", ["denied", "deleted"])
+    def test_an_unauthorized_seed_is_never_sent(
+        self,
+        acl: FakeAcl,
+        set_type_mock,
+        corpus: dict,
+        seed: str,
+    ) -> None:
+        client = client_for(corpus["user"])
+
+        response = similar(client, corpus[seed])
+        edit = bulk_edit(client, {"more_like_id": corpus[seed]})
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert edit.status_code == status.HTTP_403_FORBIDDEN
+        assert acl.calls == []
+        set_type_mock.assert_not_called()
+
+    def test_failure_is_a_503_without_fallback_or_mutation(
+        self,
+        acl: FakeAcl,
+        no_local_similarity,
+        set_type_mock,
+        admin_client: APIClient,
+    ) -> None:
+        seed = DocumentFactory.create().pk
+        acl.override = error_response(503, "SERVICE_UNAVAILABLE")
+
+        response = similar(admin_client, seed)
+        edit = bulk_edit(admin_client, {"more_like_id": seed})
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert edit.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        set_type_mock.assert_not_called()
+
+
+class TestAiSimilarDocuments:
+    def test_delegated_ids_are_authorized_limited_and_ranked(
+        self,
+        acl: FakeAcl,
+        corpus: dict,
+    ) -> None:
+        seed = DocumentFactory.create(owner=corpus["user"])
+        acl.pages = [[seed.pk, *corpus["candidates"]], [999_998]]
+
+        found = _fulltext_similar_documents(seed, corpus["user"], top_k=2)
+
+        assert found == [
+            {"document_id": corpus["visible"][0], "weight": 2.0},
+            {"document_id": corpus["visible"][1], "weight": 1.0},
+        ]
+        # Enough candidates in the first page: the second is not requested
+        assert acl.sent("candidates") == [
+            {"mode": "MORE_LIKE", "seedRootDocumentId": seed.pk, "limit": 1000},
+        ]
+
+    @pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
+    def test_a_seed_the_user_cannot_view_is_never_sent(
+        self,
+        acl: FakeAcl,
+        corpus: dict,
+    ) -> None:
+        seed = Document.objects.get(pk=corpus["denied"])
+
+        assert _fulltext_similar_documents(seed, corpus["user"], top_k=5) == []
+        assert acl.calls == []
+
+    def test_failure_leaves_classification_without_context_or_fallback(
+        self,
+        acl: FakeAcl,
+        mocker: MockerFixture,
+    ) -> None:
+        local = mocker.patch.object(TantivyBackend, "more_like_this_ids")
+        mocker.patch(
+            "paperless_ai.ai_classifier.AIConfig",
+        ).return_value = SimpleNamespace(llm_embedding_backend=None)
+        acl.override = error_response(503, "SERVICE_UNAVAILABLE")
+
+        candidates, context = get_taxonomy_context(DocumentFactory.create())
+
+        assert context == ""
+        assert not any(candidates.values())
+        assert len(acl.sent("candidates")) == 1
+        local.assert_not_called()
+
+
+def global_search(client: APIClient, **params):
+    response = client.get("/api/search/", {"query": "invoice", **params})
+    return response, [d["id"] for d in response.data.get("documents", [])]
+
+
+class TestGlobalSearch:
+    def test_delegates_and_returns_the_first_authorized_documents(
+        self,
+        acl: FakeAcl,
+        no_tantivy_ids,
+        corpus: dict,
+    ) -> None:
+        acl.pages = [corpus["candidates"]]
+
+        response, ids = global_search(client_for(corpus["user"]))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert ids == corpus["visible"]
+        assert acl.sent("candidates") == [
+            {"mode": "TEXT", "queryText": "invoice", "limit": 1000},
+        ]
+
+    def test_stops_as_soon_as_it_has_enough(
+        self,
+        acl: FakeAcl,
+        acl_settings: SearchAclSettings,
+        settings: Settings,
+        admin_client: APIClient,
+    ) -> None:
+        # A broad query must not fail for exceeding the candidate budget
+        settings.SEARCH_ACL = replace(acl_settings, maximum_candidates=9)
+        ids = [d.pk for d in DocumentFactory.create_batch(10)]
+        acl.pages = [ids, [999_999]]
+
+        response, listed = global_search(admin_client)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert listed == ids[:3]
+        assert len(acl.sent("candidates")) == 1
+
+    @pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
+    def test_database_only_search_calls_nothing(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        response, _ = global_search(admin_client, db_only=True)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert acl.calls == []
+
+    @pytest.mark.parametrize(
+        ("failure", "expected"),
+        [
+            (error_response(503, "SERVICE_UNAVAILABLE"), 503),
+            (error_response(400, "INVALID_QUERY"), 400),
+        ],
+        ids=["unavailable", "invalid-query"],
+    )
+    def test_failure_is_controlled_without_fallback(
+        self,
+        acl: FakeAcl,
+        no_tantivy_ids,
+        admin_client: APIClient,
+        failure,
+        expected: int,
+    ) -> None:
+        acl.override = failure
+
+        response, _ = global_search(admin_client)
+
+        assert response.status_code == expected
+        no_tantivy_ids.assert_not_called()
+
+
+def suggest(client: APIClient, term: str = "inv", **params):
+    return client.get("/api/search/autocomplete/", {"term": term, **params})
+
+
+class TestAutocomplete:
+    @pytest.fixture
+    def no_local_terms(self, mocker: MockerFixture):
+        return mocker.patch.object(
+            TantivyBackend,
+            "autocomplete",
+            side_effect=AssertionError("fell back to Tantivy"),
+        )
+
+    def test_only_current_terms_of_viewable_documents_are_disclosed(
+        self,
+        acl: FakeAcl,
+        no_local_terms,
+    ) -> None:
+        user = make_user(username="reader")
+        other = make_user(username="other")
+        mine = DocumentFactory.create(title="a", content="Invoice", owner=user)
+        hidden = DocumentFactory.create(title="b", content="invsecret", owner=other)
+        gone = DocumentFactory.create(title="c", content="invdeleted", owner=user)
+        gone.delete()
+        edited = DocumentFactory.create(title="d", content="rewritten", owner=user)
+        acl.suggestions = [
+            ["invdeleted", "invoice", "invremoved"],
+            ["invsecret", "invunsupported", "unrelated"],
+        ]
+        acl.support = {
+            "invoice": [[hidden.pk], [mine.pk]],
+            "invsecret": [[hidden.pk]],
+            "invdeleted": [[gone.pk, 999_999]],
+            "invremoved": [[edited.pk]],
+            "unrelated": [[mine.pk]],
+        }
+
+        response = suggest(client_for(user), "Inv")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data == ["invoice"]
+        assert acl.sent("suggestions") == [
+            {"prefix": "inv", "limit": 1000},
+            {
+                "prefix": "inv",
+                "limit": 1000,
+                "cursor": "page-1",
+                "sessionToken": "session",
+            },
+        ]
+        # A term that does not start with the prefix is not even verified
+        assert "token-unrelated" not in [
+            body["termToken"] for body in acl.sent("suggestions/supporting-documents")
+        ]
+
+    def test_order_frequency_and_limit_match_the_local_index(
+        self,
+        acl: FakeAcl,
+        settings: Settings,
+        admin_client: APIClient,
+    ) -> None:
+        documents = [
+            DocumentFactory.create(
+                title="Invoices",
+                content="invoice INVÖICE inventory",
+                correspondent=CorrespondentFactory.create(name="Invest Bank"),
+            ),
+            DocumentFactory.create(title="invoice", content="inventory"),
+            DocumentFactory.create(
+                title="x",
+                content="invoice",
+                document_type=DocumentTypeFactory.create(name="invitation"),
+            ),
+        ]
+        documents[2].tags.add(TagFactory.create(name="involved"))
+        for document in documents:
+            get_backend().add_or_update(document)
+        words = ["inventory", "invest", "invitation", "invoice", "invoices", "involved"]
+        acl.suggestions = [words]
+        acl.support = {word: [[d.pk for d in documents]] for word in words}
+
+        delegated = suggest(admin_client).data
+        limited = suggest(admin_client, limit=2).data
+        settings.SEARCH_ACL = None
+        local = suggest(admin_client).data
+
+        assert delegated == local
+        assert delegated[:2] == ["invoice", "inventory"]
+        assert limited == ["invoice", "inventory"]
+
+    @pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
+    def test_empty_prefix_calls_nothing(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        assert suggest(admin_client, " ").data == []
+        assert acl.calls == []
+
+    @pytest.mark.parametrize(
+        ("operation", "failure"),
+        [
+            ("suggestions", error_response(503, "SERVICE_UNAVAILABLE")),
+            ("suggestions", httpx.Response(200, json={"suggestions": []})),
+            ("suggestions/supporting-documents", error_response(410, "CURSOR_EXPIRED")),
+            ("suggestions/supporting-documents", httpx.ReadTimeout("slow")),
+            (
+                "suggestions/supporting-documents",
+                httpx.Response(
+                    200,
+                    json={
+                        "rootDocumentIds": [True],
+                        "hasMore": False,
+                        "nextCursor": None,
+                    },
+                ),
+            ),
+        ],
+        ids=["unavailable", "invalid-page", "expired", "timeout", "invalid-id"],
+    )
+    def test_failure_is_a_503_never_a_partial_answer(
+        self,
+        acl: FakeAcl,
+        no_local_terms,
+        admin_client: APIClient,
+        operation: str,
+        failure,
+    ) -> None:
+        document = DocumentFactory.create(content="invoice")
+        acl.suggestions = [["invoice"]]
+        acl.support = {"invoice": [[document.pk]]}
+        acl.overrides[operation] = failure
+
+        response = suggest(admin_client)
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert set(response.data) == {"detail"}
+
+    def test_too_many_supporting_documents_is_a_503(
+        self,
+        acl: FakeAcl,
+        acl_settings: SearchAclSettings,
+        settings: Settings,
+        admin_client: APIClient,
+    ) -> None:
+        settings.SEARCH_ACL = replace(acl_settings, maximum_candidates=1)
+        documents = DocumentFactory.create_batch(2, content="invoice")
+        acl.suggestions = [["invoice"]]
+        acl.support = {"invoice": [[d.pk for d in documents]]}
+
+        response = suggest(admin_client)
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+    def test_a_rejected_prefix_is_a_400(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        acl.override = error_response(400, "INVALID_QUERY")
+
+        assert suggest(admin_client).status_code == status.HTTP_400_BAD_REQUEST
+
+
+def revoke(document: Document, user) -> None:
+    remove_perm("view_document", user, document)
+    remove_perm("change_document", user, document)
+
+
+def delete(document: Document, user) -> None:
+    document.delete()
+
+
+@pytest.mark.parametrize("change", [revoke, delete])
+class TestAccessChangesDuringATraversal:
+    @pytest.fixture
+    def shared(self) -> SimpleNamespace:
+        user = make_user(username="reader")
+        other = make_user(username="other")
+        kept = DocumentFactory.create(owner=user, content="invoice")
+        lost = DocumentFactory.create(owner=other, content="invoice invlost")
+        assign_perm("view_document", user, lost)
+        assign_perm("change_document", user, lost)
+        return SimpleNamespace(user=user, kept=kept, lost=lost)
+
+    @staticmethod
+    def when(acl: FakeAcl, operation: str, page: str | None, action) -> None:
+        """Run ``action`` while the ACL answers one page of ``operation``."""
+
+        def hook(called: str, body: dict) -> None:
+            if called == operation and body.get("cursor") == page:
+                action()
+
+        acl.on_request = hook
+
+    def test_list_does_not_disclose_it(
+        self,
+        acl: FakeAcl,
+        shared: SimpleNamespace,
+        change,
+    ) -> None:
+        acl.pages = [[shared.lost.pk], [shared.kept.pk]]
+        self.when(acl, "candidates", "page-1", lambda: change(shared.lost, shared.user))
+
+        response = client_for(shared.user).get("/api/documents/", {"text": "invoice"})
+
+        assert listed_ids(response) == [shared.kept.pk]
+        assert response.data["count"] == 1
+
+    def test_bulk_selection_does_not_mutate_it(
+        self,
+        acl: FakeAcl,
+        set_type_mock,
+        shared: SimpleNamespace,
+        change,
+    ) -> None:
+        acl.pages = [[shared.lost.pk], [shared.kept.pk]]
+        self.when(acl, "candidates", "page-1", lambda: change(shared.lost, shared.user))
+
+        bulk_edit(client_for(shared.user), {"text": "invoice"})
+
+        assert set_type_mock.call_args.args[0] == [shared.kept.pk]
+
+    def test_highlights_are_not_shown(
+        self,
+        acl: FakeAcl,
+        shared: SimpleNamespace,
+        change,
+    ) -> None:
+        acl.pages = [[shared.lost.pk, shared.kept.pk]]
+        acl.highlights = {shared.lost.pk: {"content": "<em>invoice</em> invlost"}}
+        self.when(acl, "highlights", None, lambda: change(shared.lost, shared.user))
+
+        response = client_for(shared.user).get("/api/documents/", {"text": "invoice"})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert listed_ids(response) == [shared.kept.pk]
+        assert "invlost" not in str(response.data["results"])
+
+    def test_autocomplete_does_not_disclose_its_terms(
+        self,
+        acl: FakeAcl,
+        shared: SimpleNamespace,
+        change,
+    ) -> None:
+        acl.suggestions = [["invlost", "invoice"]]
+        acl.support = {
+            "invlost": [[shared.lost.pk]],
+            "invoice": [[shared.lost.pk], [shared.kept.pk]],
+        }
+        # After the term it alone supports was already traversed
+        self.when(
+            acl,
+            "suggestions/supporting-documents",
+            "page-1",
+            lambda: change(shared.lost, shared.user),
+        )
+
+        response = suggest(client_for(shared.user))
+
+        assert response.data == ["invoice"]
 
 
 class TestLegacyBehaviourIsKept:
@@ -744,32 +1401,29 @@ class TestLegacyBehaviourIsKept:
         bulk_edit(admin_client, {"query": "invoice"})
 
         assert listed_ids(response) == [indexed_document.pk]
+        assert hit_of(response)["score"] > 0  # a local hit
         assert set_type_mock.call_args.args[0] == [indexed_document.pk]
         assert httpx_mock.get_requests() == []
 
-    def test_other_search_features_stay_on_tantivy(
+    def test_disabled_delegation_keeps_the_other_features_local(
         self,
-        acl_settings: SearchAclSettings,
+        settings: Settings,
         httpx_mock: HTTPXMock,
         admin_client: APIClient,
         indexed_document: Document,
         set_type_mock,
     ) -> None:
-        similar = admin_client.get(
-            "/api/documents/",
-            {"more_like_id": indexed_document.pk},
-        )
-        global_search = admin_client.get("/api/search/", {"query": "invoice"})
-        autocomplete = admin_client.get(
-            "/api/search/autocomplete/",
-            {"term": "inv"},
-        )
-        edit = bulk_edit(admin_client, {"more_like_id": indexed_document.pk})
+        settings.SEARCH_ACL = None
 
-        assert similar.status_code == status.HTTP_200_OK
-        assert [d["id"] for d in global_search.data["documents"]] == [
-            indexed_document.pk,
-        ]
-        assert "invoice" in autocomplete.data
+        listed = similar(admin_client, indexed_document.pk)
+        _, found = global_search(admin_client)
+        terms = suggest(admin_client)
+        edit = bulk_edit(admin_client, {"more_like_id": indexed_document.pk})
+        ai = _fulltext_similar_documents(indexed_document, None, top_k=5)
+
+        assert listed.status_code == status.HTTP_200_OK
+        assert found == [indexed_document.pk]
+        assert "invoice" in terms.data
         assert edit.status_code == status.HTTP_200_OK
+        assert ai == []
         assert httpx_mock.get_requests() == []

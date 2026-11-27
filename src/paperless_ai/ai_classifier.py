@@ -46,9 +46,10 @@ def _fulltext_similar_documents(
     top_k: int,
 ) -> list[SimilarDocument]:
     """Rank-based fallback when no embedding backend is configured. Uses
-    Tantivy's "More Like This" (term-overlap similarity) instead of vector
-    similarity - cruder, but far better than no candidates at all.
-    more_like_this_ids returns only a ranked ID list, no scores, so weight is
+    "More Like This" (term-overlap similarity, from Tantivy or the delegated
+    search) instead of vector similarity - cruder, but far better than no
+    candidates at all. similar_document_ids returns only a ranked ID list, no
+    scores, so weight is
     synthesized from rank (descending from top_k) rather than claiming a
     similarity magnitude that doesn't exist. An unrestricted user (none, or an
     active superuser - see user_is_unrestricted) is normalized to ``None``
@@ -58,11 +59,12 @@ def _fulltext_similar_documents(
     lag the DB via async reindexing.
     """
     from documents.search import get_backend
+    from documents.search_acl import similar_document_ids
 
     unrestricted = user_is_unrestricted(user)
     search_user = None if unrestricted else user
-    backend = get_backend()
-    similar_ids = backend.more_like_this_ids(
+    similar_ids = similar_document_ids(
+        get_backend(),
         document.pk,
         user=search_user,
         limit=top_k,

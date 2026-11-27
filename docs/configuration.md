@@ -1366,16 +1366,26 @@ be used with caution!
 Relative dates such as `created:today` are resolved by Search Service, so set its
 `SearchAuthentication__QueryTimeZone` to the same value as `PAPERLESS_TIME_ZONE`.
 
-Paperless can send the text, title and advanced searches of the document list,
-and of bulk selections built from those searches, to the Search ACL instead of
-the local index. The ACL only proposes candidates: Paperless still applies its
-own permissions and filters to every one of them.
+Paperless can send search to the Search ACL instead of the local index: the
+text, title and advanced searches of the document list and their highlights,
+"more like this", bulk selections built from any of these, global search,
+autocomplete and the similar documents used for AI suggestions without an
+embedding backend. The local index is still maintained.
 
-Highlights keep coming from the local index, and "more like this", autocomplete,
-global search and AI similarity keep using it. There is no fallback: if the ACL
-or the identity provider fails, the search answers with HTTP 503. A query the
-user can fix, including one that matches more documents than the configured
-maximum, answers with HTTP 400.
+The ACL only proposes. Paperless applies its own permissions and filters to
+every document it returns, and sends "more like this" only for a document the
+user may view. A highlight is only shown if the document still contains its text,
+and autocomplete only suggests words that a document the user may view contains
+now, ordered by how many such documents contain them.
+
+There is no fallback: if the ACL or the identity provider fails, the search
+answers with HTTP 503. A query the user can fix, including one that matches more
+documents than the configured maximum, answers with HTTP 400. AI suggestions are
+instead made without similar documents.
+
+Autocomplete has to check every candidate word before answering, so a short
+prefix in a large library can be slow, or fail with HTTP 503 rather than answer
+with only some of the words.
 
 #### [`PAPERLESS_SEARCH_ACL_ENABLED=<bool>`](#PAPERLESS_SEARCH_ACL_ENABLED) {#PAPERLESS_SEARCH_ACL_ENABLED}
 
@@ -1388,7 +1398,8 @@ starting.
 #### [`PAPERLESS_SEARCH_ACL_URL=<url>`](#PAPERLESS_SEARCH_ACL_URL) {#PAPERLESS_SEARCH_ACL_URL}
 
 : Required when enabled. HTTPS base URL of the Search ACL. Paperless calls
-`<url>/api/v1/search/candidates`.
+`<url>/api/v1/search/candidates`, `/highlights`, `/suggestions` and
+`/suggestions/supporting-documents`.
 
 #### [`PAPERLESS_SEARCH_ACL_AUTHORITY=<url>`](#PAPERLESS_SEARCH_ACL_AUTHORITY) {#PAPERLESS_SEARCH_ACL_AUTHORITY}
 
@@ -1418,7 +1429,7 @@ identity provider.
 #### [`PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES=<int>`](#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES) {#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES}
 
 : Largest number of documents a single search may return, between 1 and 1000000. Only documents the user may view count towards it. A search that
-exceeds the maximum fails; partial results are never returned. A search that runs for about 30 seconds in total fails with HTTP 503; one slow response can add up to its own timeout.
+exceeds the maximum fails; partial results are never returned. It also bounds the documents autocomplete checks, which fails with HTTP 503 when exceeded. Each delegated call sequence that runs for about 30 seconds in total fails with HTTP 503; one slow response can add up to its own timeout.
 
     Defaults to 10000.
 

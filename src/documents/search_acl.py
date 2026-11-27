@@ -1,21 +1,28 @@
-"""Delegation of text, title and advanced search to the Search ACL (US-038).
+"""Delegation of search to the Search ACL (US-038).
 
-The ACL mirrors the Search Service candidate contract
+The ACL mirrors the Search Service contract
 (``search-service/docs/interfaces/search/search-api.v1.yaml``). What it returns
-are candidates, never authorized results: Django keeps owning authorization.
-There is no fallback to Tantivy once delegation is enabled; a failure is raised,
-never turned into an empty or partial result.
+are untrusted candidates, never authorized results: Django keeps owning
+authorization, and checks anything it shows against the current database. There
+is no fallback to Tantivy once delegation is enabled; a failure is raised, never
+turned into an empty or partial result.
 
-Highlights stay local, and so do the other search features (more like this,
-autocomplete, global search).
+Every public function takes the local backend and only uses it while delegation
+is disabled.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import ssl
 import time
+from collections import Counter
+from collections import defaultdict
+from contextlib import contextmanager
+from html import escape
+from html import unescape
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Final
@@ -32,21 +39,35 @@ from documents.permissions import permitted_document_ids
 from documents.search import SearchHit
 from documents.search import SearchMode
 from documents.search import SearchQueryError
+from documents.search import ascii_fold
+from documents.search import autocomplete_words
+from documents.search import normalize_search_text
+from documents.versioning import annotate_effective_content
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterator
+
     from django.contrib.auth.models import User
+    from django.db.models import QuerySet
 
     from documents.search import TantivyBackend
     from paperless.settings.search_acl import SearchAclSettings
+
+    # POSTs one operation of the ACL and returns its JSON object
+    AclCall = Callable[[str, dict[str, Any]], dict[str, Any]]
 
 logger = logging.getLogger("paperless.search_acl")
 
 _CLIENT_ID: Final = "paperless-django-search"
 _SCOPE: Final = "search.request"
 _PAGE_LIMIT: Final = 1000
+_HIGHLIGHT_LIMIT: Final = 100
 _MAXIMUM_RESPONSE_BYTES: Final = 1024 * 1024
-# Bounds a whole traversal; the configured timeout only bounds each operation.
+# Bounds a whole operation; the configured timeout only bounds each request.
 _TRAVERSAL_SECONDS: Final = 30
+# The match marks a highlight may carry. The UI styles <b>.
+_MARK: Final = re.compile(r"(</?(?:em|b)>)")
 # The 400 codes the user can fix by editing the query. Any other error, an
 # invalid cursor included, is a failure of the integration.
 # The ACL sends a generic message, so the user-facing text comes from the code.
@@ -76,6 +97,7 @@ def search_document_ids(
     search_mode: SearchMode,
     sort_field: str | None = None,
     sort_reverse: bool = False,
+    limit: int | None = None,
 ) -> list[int]:
     """Ordered IDs matching ``query``, from the ACL or the local Tantivy index.
 
@@ -92,10 +114,11 @@ def search_document_ids(
             sort_field=sort_field,
             sort_reverse=sort_reverse,
             search_mode=search_mode,
+            limit=limit,
         )
 
     request: dict[str, Any] = {
-        "mode": "ADVANCED" if search_mode is SearchMode.QUERY else search_mode.name,
+        "mode": _contract_mode(search_mode),
         "queryText": query,
         "limit": _PAGE_LIMIT,
     }
@@ -106,17 +129,34 @@ def search_document_ids(
             "field": sort_field.upper(),
             "direction": "DESC" if sort_reverse else "ASC",
         }
-    return _candidate_ids(config, request, user)
+    return _candidate_ids(config, request, user, limit)
 
 
-def _permitted(user: User, doc_ids: list[int]) -> list[int]:
-    """The IDs of one page that the user may view, in the same order."""
-    allowed = set(
-        Document.objects.filter(pk__in=doc_ids)
-        .filter(pk__in=permitted_document_ids(user))
-        .values_list("pk", flat=True),
-    )
-    return [doc_id for doc_id in doc_ids if doc_id in allowed]
+def similar_document_ids(
+    backend: TantivyBackend,
+    seed_id: int,
+    *,
+    user: User | None,
+    limit: int | None = None,
+) -> list[int]:
+    """Documents similar to ``seed_id``, best first and without the seed.
+
+    Same contract as ``TantivyBackend.more_like_this_ids``, with ``user`` as in
+    ``search_document_ids``. A seed the user may not view is never sent.
+    """
+    config = settings.SEARCH_ACL
+    if config is None:
+        return backend.more_like_this_ids(seed_id, user=user, limit=limit)
+    if user is not None and not _permitted(user, [seed_id]):
+        return []
+    request = {
+        "mode": "MORE_LIKE",
+        "seedRootDocumentId": seed_id,
+        "limit": _PAGE_LIMIT,
+    }
+    # One more than asked for, in case the seed is among the candidates
+    ids = _candidate_ids(config, request, user, None if limit is None else limit + 1)
+    return [doc_id for doc_id in ids if doc_id != seed_id][:limit]
 
 
 def highlight_page(
@@ -124,36 +164,240 @@ def highlight_page(
     query: str,
     doc_ids: list[int],
     *,
+    user: User,
     search_mode: SearchMode,
     rank_start: int,
 ) -> list[SearchHit]:
-    """Hits for one authorized page, with highlights from the local index."""
-    hits = backend.highlight_hits(
-        query,
-        doc_ids,
-        search_mode=search_mode,
-        rank_start=rank_start,
-    )
-    if settings.SEARCH_ACL is None:
-        return hits
-    # The local index need not agree with the service about what matches: a
-    # document it cannot highlight must still be on the page.
-    local = {hit["id"]: hit for hit in hits}
+    """Hits for one page of documents ``user`` has been authorized to view.
+
+    When delegated, access is checked again after the call, and a fragment is
+    only shown if the document still contains its text.
+    """
+    config = settings.SEARCH_ACL
+    if config is None:
+        return backend.highlight_hits(
+            query,
+            doc_ids,
+            search_mode=search_mode,
+            rank_start=rank_start,
+        )
+    request = {"mode": _contract_mode(search_mode), "queryText": query}
+    fragments = _highlight_fragments(config, request, doc_ids) if doc_ids else {}
+    current = {
+        document.pk: document
+        for document in annotate_effective_content(
+            _viewable(user, doc_ids),
+        ).prefetch_related("notes")
+    }
     return [
-        local.get(doc_id) or SearchHit(id=doc_id, score=0.0, rank=rank, highlights={})
+        SearchHit(
+            id=doc_id,
+            score=0.0,
+            rank=rank,
+            highlights=_current_highlights(current[doc_id], fragments.get(doc_id, {})),
+        )
         for rank, doc_id in enumerate(doc_ids, start=rank_start)
+        if doc_id in current
     ]
+
+
+def autocomplete(
+    backend: TantivyBackend,
+    term: str,
+    limit: int,
+    user: User,
+) -> list[str]:
+    """Words starting with ``term``, as ``TantivyBackend.autocomplete``.
+
+    When delegated, a word is only returned, and counted, for documents the user
+    may view now and that contain it now.
+    """
+    config = settings.SEARCH_ACL
+    if config is None:
+        return backend.autocomplete(term, limit, user)
+    prefix = ascii_fold(term.lower())
+    if not prefix:
+        return []
+
+    supporters = _supporting_documents(config, prefix, user)
+    # Read after the traversal, so that changes made meanwhile are honoured
+    words = _current_words(user, set().union(*supporters.values()), set(supporters))
+    frequencies = Counter(
+        word
+        for word, doc_ids in supporters.items()
+        for doc_id in doc_ids
+        if word in words.get(doc_id, ())
+    )
+    return sorted(frequencies, key=lambda word: (-frequencies[word], word))[:limit]
+
+
+def _contract_mode(search_mode: SearchMode) -> str:
+    return "ADVANCED" if search_mode is SearchMode.QUERY else search_mode.name
+
+
+def _viewable(user: User, doc_ids: list[int] | set[int]) -> QuerySet[Document]:
+    """The documents among ``doc_ids`` that ``user`` may view right now."""
+    return Document.objects.filter(pk__in=doc_ids).filter(
+        pk__in=permitted_document_ids(user),
+    )
+
+
+def _permitted(user: User, doc_ids: list[int]) -> list[int]:
+    """The IDs of one page that the user may view, in the same order."""
+    allowed = set(_viewable(user, doc_ids).values_list("pk", flat=True))
+    return [doc_id for doc_id in doc_ids if doc_id in allowed]
 
 
 def _candidate_ids(
     config: SearchAclSettings,
     request: dict[str, Any],
     user: User | None,
+    limit: int | None = None,
 ) -> list[int]:
     """The candidates ``user`` may view, in service order and without repeats.
 
     Permissions are applied page by page, so the configured maximum only counts
-    documents the user can see and never reveals how many are hidden.
+    documents the user can see and never reveals how many are hidden. With a
+    ``limit``, the traversal stops as soon as it has that many.
+    """
+    visible: list[int] = []
+    with _acl_session(config) as call:
+        for _body, new in _pages(call, "candidates", request, "hits", _hit_id):
+            visible += new if user is None else _permitted(user, new)
+            if limit is not None and len(visible) >= limit:
+                return visible[:limit]
+            if len(visible) > config.maximum_candidates:
+                raise SearchQueryError(
+                    "The search matched too many documents. Refine the query.",
+                )
+    return visible
+
+
+def _highlight_fragments(
+    config: SearchAclSettings,
+    request: dict[str, Any],
+    doc_ids: list[int],
+) -> dict[int, dict[str, str]]:
+    """The service's fragments for ``doc_ids``, by document and field."""
+    unique = list(dict.fromkeys(doc_ids))
+    fragments: dict[int, dict[str, str]] = {}
+    with _acl_session(config) as call:
+        for start in range(0, len(unique), _HIGHLIGHT_LIMIT):
+            batch = unique[start : start + _HIGHLIGHT_LIMIT]
+            hits = call("highlights", request | {"rootDocumentIds": batch}).get("hits")
+            if not isinstance(hits, list):
+                raise _DependencyFailure("invalid highlights")
+            for hit in hits:
+                doc_id = _hit_id(hit)
+                fields = hit.get("highlights")
+                if not isinstance(fields, dict) or not all(
+                    isinstance(value, str) for value in fields.values()
+                ):
+                    raise _DependencyFailure("invalid highlights")
+                fragments[doc_id] = fields
+    return fragments
+
+
+def _current_highlights(
+    document: Document,
+    fields: dict[str, str],
+) -> dict[str, str]:
+    """The fragments whose text the document still has, safe to render as HTML."""
+
+    def collapsed(text: str) -> str:
+        return " ".join(normalize_search_text(text).split())
+
+    sources = {
+        "content": document.get_effective_content() or "",
+        "notes": " ".join(note.note for note in document.notes.all()),
+    }
+    highlights = {}
+    for name, source in sources.items():
+        # Text at even positions, match marks at odd ones
+        parts = _MARK.split(fields.get(name, ""))
+        parts[::2] = [unescape(part) for part in parts[::2]]
+        text = collapsed("".join(parts[::2]))
+        if text and text in collapsed(source):
+            highlights[name] = "".join(
+                ("</b>" if part[1] == "/" else "<b>") if index % 2 else escape(part)
+                for index, part in enumerate(parts)
+            )
+    return highlights
+
+
+def _supporting_documents(
+    config: SearchAclSettings,
+    prefix: str,
+    user: User,
+) -> dict[str, set[int]]:
+    """For each candidate term, the supporting documents the user may view.
+
+    Every page of terms and of supporting documents is read: an exact frequency
+    order cannot be established from a part of them.
+    """
+    supporters: defaultdict[str, set[int]] = defaultdict(set)
+    visible: set[int] = set()
+    with _acl_session(config) as call:
+        terms = []
+        for body, new in _pages(
+            call,
+            "suggestions",
+            {"prefix": prefix, "limit": _PAGE_LIMIT},
+            "suggestions",
+            _suggestion,
+            echo=("sessionToken",),
+        ):
+            session = _string(body, "sessionToken")
+            terms += [
+                (word, session, token) for word, token in new if word.startswith(prefix)
+            ]
+        for word, session, token in terms:
+            request = {
+                "sessionToken": session,
+                "termToken": token,
+                "limit": _PAGE_LIMIT,
+            }
+            for _body, new in _pages(
+                call,
+                "suggestions/supporting-documents",
+                request,
+                "rootDocumentIds",
+                _document_id,
+            ):
+                allowed = _permitted(user, new)
+                supporters[word].update(allowed)
+                visible.update(allowed)
+                if len(visible) > config.maximum_candidates:
+                    raise _DependencyFailure("too many supporting documents")
+    return supporters
+
+
+def _current_words(
+    user: User,
+    doc_ids: set[int],
+    terms: set[str],
+) -> dict[int, set[str]]:
+    """Which of ``terms`` each root document the user may view contains now."""
+    documents = (
+        annotate_effective_content(
+            _viewable(user, doc_ids).filter(root_document__isnull=True),
+        )
+        .select_related("correspondent", "document_type")
+        .prefetch_related("tags")
+    )
+    return {
+        document.pk: terms
+        & autocomplete_words(document, document.get_effective_content() or "")
+        for document in documents.iterator(chunk_size=500)
+    }
+
+
+@contextmanager
+def _acl_session(config: SearchAclSettings) -> Iterator[AclCall]:
+    """Authenticated ACL calls sharing one correlation ID and one deadline.
+
+    Whatever fails while the session is open ends as ``SearchUnavailable``,
+    except an error the user can fix by editing the query.
     """
     correlation_id = str(uuid4())
     deadline = time.monotonic() + _TRAVERSAL_SECONDS
@@ -168,32 +412,24 @@ def _candidate_ids(
                 "Authorization": f"Bearer {_access_token(client, config, deadline)}",
                 "X-Correlation-Id": correlation_id,
             }
-            seen: set[int] = set()
-            visible: list[int] = []
-            cursor = None
-            while True:
+
+            def call(operation: str, request: dict[str, Any]) -> dict[str, Any]:
                 http_status, body = _post(
                     client,
-                    f"{config.url}/api/v1/search/candidates",
+                    f"{config.url}/api/v1/search/{operation}",
                     headers=headers,
-                    json=request if cursor is None else request | {"cursor": cursor},
+                    json=request,
                     deadline=deadline,
                 )
                 if http_status != status.HTTP_200_OK:
                     _raise_error(http_status, body)
-                page, cursor = _parse_page(body)
-                new = [i for i in dict.fromkeys(page) if i not in seen]
-                seen.update(new)
-                visible += new if user is None else _permitted(user, new)
-                if len(visible) > config.maximum_candidates:
-                    raise SearchQueryError(
-                        "The search matched too many documents. Refine the query.",
-                    )
-                if cursor is None:
-                    return visible
-                # Guarantees that the traversal ends
-                if not new:
-                    raise _DependencyFailure("pagination made no progress")
+                payload = json.loads(body)
+                if not isinstance(payload, dict):
+                    raise _DependencyFailure("invalid response")
+                return payload
+
+            yield call
+        return
     except SearchQueryError:
         raise
     except _DependencyFailure as e:
@@ -206,7 +442,65 @@ def _candidate_ids(
         reason,
         correlation_id,
     )
-    raise SearchUnavailable
+    raise SearchUnavailable from None
+
+
+def _pages(
+    call: AclCall,
+    operation: str,
+    request: dict[str, Any],
+    field: str,
+    parse: Callable[[Any], Any],
+    *,
+    echo: tuple[str, ...] = (),
+) -> Iterator[tuple[dict[str, Any], list[Any]]]:
+    """Each page of ``operation`` with its items not seen on an earlier one.
+
+    ``echo`` names response fields a continuation request has to repeat.
+    """
+    seen: set[Any] = set()
+    continuation: dict[str, Any] = {}
+    while True:
+        body = call(operation, request | continuation)
+        items = body.get(field)
+        has_more = body.get("hasMore")
+        cursor = body.get("nextCursor")
+        if not isinstance(items, list) or not isinstance(has_more, bool):
+            raise _DependencyFailure("invalid page")
+        # A cursor that contradicts hasMore would silently truncate the result
+        if has_more != (cursor is not None) or not isinstance(cursor, str | None):
+            raise _DependencyFailure("invalid page cursor")
+        new = [item for item in dict.fromkeys(map(parse, items)) if item not in seen]
+        seen.update(new)
+        yield body, new
+        if cursor is None:
+            return
+        # Guarantees that the traversal ends
+        if not new:
+            raise _DependencyFailure("pagination made no progress")
+        continuation = {"cursor": cursor} | {name: _string(body, name) for name in echo}
+
+
+def _document_id(value: Any) -> int:
+    # type() rather than isinstance(): a JSON true is not a document ID
+    if type(value) is not int or not 0 < value < 2**63:
+        raise _DependencyFailure("invalid candidate ID")
+    return value
+
+
+def _hit_id(hit: Any) -> int:
+    return _document_id(hit.get("rootDocumentId") if isinstance(hit, dict) else None)
+
+
+def _string(payload: Any, name: str) -> str:
+    value = payload.get(name) if isinstance(payload, dict) else None
+    if not isinstance(value, str) or not value:
+        raise _DependencyFailure(f"invalid {name}")
+    return value
+
+
+def _suggestion(item: Any) -> tuple[str, str]:
+    return _string(item, "term"), _string(item, "termToken")
 
 
 def _post(
@@ -258,11 +552,7 @@ def _access_token(
     )
     if http_status != status.HTTP_200_OK:
         raise _DependencyFailure(f"token request returned {http_status}")
-    payload = json.loads(body)
-    token = payload.get("access_token") if isinstance(payload, dict) else None
-    if not isinstance(token, str) or not token:
-        raise _DependencyFailure("token response invalid")
-    return token
+    return _string(json.loads(body), "access_token")
 
 
 def _raise_error(http_status: int, body: bytes) -> None:
@@ -273,24 +563,3 @@ def _raise_error(http_status: int, body: bytes) -> None:
         if code in _QUERY_ERRORS:
             raise SearchQueryError(str(_QUERY_ERRORS[code]))
     raise _DependencyFailure(f"search returned {http_status}")
-
-
-def _parse_page(body: bytes) -> tuple[list[int], str | None]:
-    """The candidate IDs of a page and the cursor of the next one, if any."""
-    page = json.loads(body)
-    if not isinstance(page, dict):
-        raise _DependencyFailure("invalid page")
-    hits = page.get("hits")
-    has_more = page.get("hasMore")
-    cursor = page.get("nextCursor")
-    if not isinstance(hits, list) or not isinstance(has_more, bool):
-        raise _DependencyFailure("invalid page")
-    # A cursor that contradicts hasMore would silently truncate the result
-    if has_more != (cursor is not None) or not isinstance(cursor, str | None):
-        raise _DependencyFailure("invalid page cursor")
-
-    ids = [hit.get("rootDocumentId") if isinstance(hit, dict) else None for hit in hits]
-    # type() rather than isinstance(): a JSON true is not a document ID
-    if not all(type(doc_id) is int and 0 < doc_id < 2**63 for doc_id in ids):
-        raise _DependencyFailure("invalid candidate ID")
-    return ids, cursor
