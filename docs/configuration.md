@@ -1379,11 +1379,30 @@ user may view. A highlight is only shown if the document still contains its text
 For autocomplete, Paperless sends Search Service the user's ID and current group
 IDs, or that the user is a superuser, so that only words of documents the user
 may view are proposed, those in the most documents first. A word is only shown
-after Paperless has found it in a document the user may view now. Search Service
+after Paperless has counted current visible supporting roots and sorted by their
+frequency and then alphabetically. The candidate universe is the Search snapshot,
+so changes not yet published may be absent. Search Service
 knows who may view a document as of its last publication: newly granted access
 adds words once the document is published again, revoked access applies at once,
 and a document published without this information adds none for users other than
 superusers.
+
+Autocomplete uses dedicated limits: `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_SECONDS`
+(default 5, range 0.1–30), `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_TERMS` (default
+200, range 1–10000), `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_CALLS` (default 250,
+range 1–10000), and `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_ROOTS` (default 10000,
+range 1–1000000). Exceeding a limit returns HTTP 503, not a partial ranking.
+Search must run the exact-ranking implementation on one participating shard.
+Paperless stops fetching support only when K verified frequencies strictly exceed
+the next indexed frequency, which bounds every remaining candidate. Ties require
+continued traversal. Paperless rechecks every examined term and supporting root
+against current database permissions and content with read caching disabled.
+Changes that invalidate the provisional counts or viewer cause a 503. Reads
+across the two systems are not atomic. Indexed permissions may affect the work
+performed and thus latency or budget failures. Deploy Search first and validate
+US-047/US-039 synchronization and workload costs before enabling delegation.
+These provisional defaults need workload testing. Deadline checks are cooperative
+and do not interrupt an individual database query or tokenization operation.
 
 There is no fallback: if the ACL or the identity provider fails, the search
 answers with HTTP 503. A query the user can fix, including one that matches more

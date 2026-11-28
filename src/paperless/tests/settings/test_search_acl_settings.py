@@ -16,6 +16,10 @@ def enabled_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "PAPERLESS_SEARCH_ACL_CA_FILE",
         "PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS",
         "PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES",
+        "PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_SECONDS",
+        "PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_TERMS",
+        "PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_CALLS",
+        "PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_ROOTS",
     ):
         monkeypatch.delenv(name, raising=False)
     secret = tmp_path / "secret"
@@ -86,6 +90,14 @@ def test_enabled_settings_read_overrides(
         ("PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES", "0"),
         ("PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES", "1000001"),
         ("PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES", "many"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_SECONDS", "0"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_SECONDS", "31"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_TERMS", "0"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_TERMS", "10001"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_CALLS", "0"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_CALLS", "10001"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_ROOTS", "0"),
+        ("PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_ROOTS", "1000001"),
     ],
 )
 def test_enabled_delegation_rejects_invalid_configuration(

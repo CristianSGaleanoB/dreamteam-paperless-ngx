@@ -10,8 +10,9 @@ Es solo para desarrollo local; no lo uses en un servidor.
 - Windows: usa **Git Bash** (en PowerShell, `bash` puede abrir WSL).
 - Tres carpetas hermanas: `paperless-ngx`, `search-service` y `ocr-service`
   (la ACL necesita un archivo de este último para compilar).
-- `paperless-ngx` en la rama `feature/us038-search-integration` y
-  `search-service` en `feature/us036-search-results-enhancement`.
+- `paperless-ngx` en una rama que incluya US-038 y
+  `search-service` en `sprint-1`, incluyendo la corrección de ranking autorizado 
+  de autocompletado.
 - Si ya tenías el stack de una versión anterior, ejecuta `bash stack.sh down`
   antes de `up`: el autocompletado necesita un índice creado por esta versión.
 - La primera vez necesita internet y descarga unos 8 GB de imágenes.
@@ -21,11 +22,16 @@ Es solo para desarrollo local; no lo uses en un servidor.
 
 Desde `paperless-ngx/docker/search-local`:
 
-| Paso     | Comando               | Qué esperar                                           |
-| -------- | --------------------- | ----------------------------------------------------- |
-| Arrancar | `bash stack.sh up`    | Termina mostrando la URL de Paperless                 |
-| Probar   | `bash stack.sh smoke` | Solo líneas `PASS`; un `FAIL` detiene la prueba       |
-| Parar    | `bash stack.sh down`  | Borra contenedores **y datos** (documentos incluidos) |
+| Paso     | Comando                 | Qué esperar                                                                                         |
+| -------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
+| Arrancar | `bash stack.sh up`      | Termina mostrando la URL de Paperless                                                               |
+| Probar   | `bash stack.sh smoke`   | Solo líneas `PASS`; un `FAIL` detiene la prueba                                                     |
+| Ranking  | `bash stack.sh ranking` | Comprueba frecuencia autorizada y top-1 tras revocar permisos; crea cinco documentos de prueba     |
+| Parar    | `bash stack.sh down`    | Borra contenedores **y datos** (documentos incluidos)                                               |
+
+`ranking` imprime `RANKING_PREFIX` al terminar. Para volver a comprobar las
+respuestas de esos documentos con la configuración activa, ejecuta
+`bash stack.sh routing PREFIX` con ese valor.
 
 `up` genera una CA local, certificados y secretos en `.local/` (ignorada por
 git; no la subas). Para regenerarlos: `down`, borra `.local/` (en Linux puede
@@ -78,6 +84,10 @@ lo que recibe:
 
 - Un fallo solo de los resaltados: al parar Search falla antes la búsqueda.
 - Resaltados de notas, versiones de documentos y la interfaz web.
+- La composición del host ACL con OCR habilitado simultáneamente
+  con Search. Este entorno es exclusivamente Search-only.
+- La sincronización autoritativa y continua de documentos
+  (US-047), ni la calificación operativa completa (US-039).
 
 ## Opciones
 

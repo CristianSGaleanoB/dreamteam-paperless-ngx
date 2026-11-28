@@ -337,6 +337,97 @@ public sealed partial class SearchGatewayTests
 	}
   }
 
+  [Fact]
+  public async Task Service_process_starts_with_both_connectors_disabled()
+  {
+	var start = new ProcessStartInfo(
+	  Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+	{
+	  WorkingDirectory = AppContext.BaseDirectory,
+	  RedirectStandardOutput = true,
+	  RedirectStandardError = true,
+	  UseShellExecute = false,
+	};
+
+	start.ArgumentList.Add(typeof(AclOptions).Assembly.Location);
+
+	foreach (var key in start.Environment.Keys
+	  .Where(key => key.StartsWith("Acl__", StringComparison.OrdinalIgnoreCase))
+	  .ToArray())
+	{
+	  start.Environment.Remove(key);
+	}
+
+	start.Environment["Acl__Historical__Enabled"] = "false";
+	start.Environment["DOTNET_ENVIRONMENT"] = "Testing";
+	start.Environment["ASPNETCORE_ENVIRONMENT"] = "Testing";
+	start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
+
+	using var process = Process.Start(start)!;
+	var stderr = process.StandardError.ReadToEndAsync();
+
+	using var deadline = new CancellationTokenSource(
+	  TimeSpan.FromSeconds(30));
+
+	try
+	{
+	  string? address = null;
+	  string? line;
+
+	  while (address is null &&
+		(line = await process.StandardOutput.ReadLineAsync(
+		  deadline.Token)) is not null)
+	  {
+		var match = Regex.Match(
+		  line, @"Now listening on: (\S+)");
+
+		if (match.Success)
+		  address = match.Groups[1].Value;
+	  }
+
+	  Assert.NotNull(address);
+
+	  using var client = new HttpClient
+	  {
+		BaseAddress = new Uri(address),
+		Timeout = TimeSpan.FromSeconds(10),
+	  };
+
+	  using var health = await client.GetAsync(
+		"/health/live", deadline.Token);
+
+	  Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+
+	  foreach (var route in new[]
+	  {
+		"/api/v1/search/candidates",
+		"/api/v1/search/suggestions",
+		"/api/v1/search/suggestions/supporting-documents",
+		"/api/v1/search/highlights",
+		"/api/ocr/g5",
+	  })
+	  {
+		using var response = await client.PostAsync(
+		  route,
+		  new StringContent(
+			"{}", Encoding.UTF8, "application/json"),
+		  deadline.Token);
+
+		Assert.Equal(
+		  HttpStatusCode.NotFound,
+		  response.StatusCode);
+	  }
+	}
+	finally
+	{
+	  if (!process.HasExited)
+		process.Kill(entireProcessTree: true);
+
+	  await process.WaitForExitAsync();
+	  await stderr;
+	}
+  }
+
   private static Task<HttpResponseMessage> Json(HttpStatusCode status, string body) => Task.FromResult(
 	  new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
 

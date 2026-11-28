@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local Search stack: bash stack.sh {up|smoke|seed [args]|down}
+# Local Search stack: bash stack.sh {up|smoke|ranking|routing PREFIX|seed [args]|down}
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash must not rewrite container paths.
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -48,10 +48,12 @@ smoke() {
 case "${1:-}" in
 	up) up ;;
 	smoke) smoke ;;
+	ranking) in_paperless smoke_test.py ranking ;;
+	routing) in_paperless smoke_test.py routing "${2:?Supply the prefix created by the ranking phase}" ;;
 	seed) in_paperless seed_search_events.py "${@:2}" ;;
 	down) compose --profile tools down -v --remove-orphans ;;
 	*)
-		echo "Usage: bash stack.sh {up|smoke|seed [--delete ID...]|down}" >&2
+		echo "Usage: bash stack.sh {up|smoke|ranking|routing PREFIX|seed [--delete ID...]|down}" >&2
 		exit 2
 		;;
 esac

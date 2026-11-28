@@ -101,12 +101,23 @@ def global_documents(client: httpx.Client, query: str) -> list[int]:
     return sorted(document["id"] for document in response.json()["documents"])
 
 
-def autocomplete(client: httpx.Client, term: str) -> httpx.Response:
-    return client.get("/search/autocomplete/", params={"term": term})
+def autocomplete(
+    client: httpx.Client,
+    term: str,
+    limit: int | None = None,
+) -> httpx.Response:
+    params = {"term": term}
+    if limit is not None:
+        params["limit"] = str(limit)
+    return client.get("/search/autocomplete/", params=params)
 
 
-def completions(client: httpx.Client, term: str) -> list[str]:
-    response = autocomplete(client, term)
+def completions(
+    client: httpx.Client,
+    term: str,
+    limit: int | None = None,
+) -> list[str]:
+    response = autocomplete(client, term, limit)
     response.raise_for_status()
     return response.json()
 
@@ -359,6 +370,173 @@ def search_phase() -> None:
     )
 
 
+def ranking_phase() -> None:
+    """Verify authorized ranking despite stale indexed permissions."""
+    prefix = f"rank{uuid.uuid4().hex[:8]}"
+    alpha = f"{prefix}alpha"
+    beta = f"{prefix}beta"
+    today = timezone.localdate().isoformat()
+
+    alice_user = smoke_user("alice")
+    bob_user = smoke_user("bob")
+
+    with (
+        client_for(User.objects.get(username="admin")) as admin,
+        client_for(alice_user) as alice,
+        client_for(bob_user) as bob,
+    ):
+        fixtures = (
+            (alice, "alpha-one", alpha),
+            (bob, "alpha-two", alpha),
+            (bob, "alpha-three", alpha),
+            (alice, "beta-one", beta),
+            (alice, "beta-two", beta),
+        )
+
+        # Titles must not introduce additional terms matching the prefix.
+        title_prefix = f"fixture-{uuid.uuid4().hex}"
+
+        for client, name, word in fixtures:
+            upload(
+                client,
+                f"{title_prefix}-{name}",
+                word,
+                today,
+            )
+
+        documents = Document.objects.filter(
+            title__startswith=title_prefix,
+        )
+
+        wait_for(
+            "ranking fixtures consumed by Paperless",
+            documents.count,
+            5,
+        )
+
+        ids = {doc.title.removeprefix(f"{title_prefix}-"): doc.pk for doc in documents}
+
+        shared = [
+            ids["alpha-two"],
+            ids["alpha-three"],
+        ]
+
+        for document_id in shared:
+            grant_view(
+                admin,
+                document_id,
+                users=[alice_user.pk],
+            )
+
+        check(
+            "ranking fixtures published",
+            publish_upserts(documents),
+            5,
+        )
+
+        wait_for(
+            "all alpha roots indexed and visible to Alice",
+            lambda: listed(alice, text=alpha),
+            sorted(
+                [
+                    ids["alpha-one"],
+                    ids["alpha-two"],
+                    ids["alpha-three"],
+                ],
+            ),
+        )
+
+        wait_for(
+            "all beta roots indexed and visible to Alice",
+            lambda: listed(alice, text=beta),
+            sorted(
+                [
+                    ids["beta-one"],
+                    ids["beta-two"],
+                ],
+            ),
+        )
+
+        check(
+            "initial authorized ranking",
+            completions(alice, prefix, limit=2),
+            [alpha, beta],
+        )
+
+        check(
+            "initial top-1 suggestion",
+            completions(alice, prefix, limit=1),
+            [alpha],
+        )
+
+        # Deliberately leave the indexed permission projection stale.
+        for document_id in shared:
+            grant_view(admin, document_id)
+
+        check(
+            "Alice retains exactly one authorized alpha root",
+            listed(alice, text=alpha),
+            [ids["alpha-one"]],
+        )
+
+        check(
+            "Alice retains both authorized beta roots",
+            listed(alice, text=beta),
+            sorted(
+                [
+                    ids["beta-one"],
+                    ids["beta-two"],
+                ],
+            ),
+        )
+
+        check(
+            "authorized frequencies reorder both suggestions",
+            completions(alice, prefix, limit=2),
+            [beta, alpha],
+        )
+
+        check(
+            "top-1 uses authorized rather than indexed frequency",
+            completions(alice, prefix, limit=1),
+            [beta],
+        )
+
+        check(
+            "superuser retains the original ranking",
+            completions(admin, prefix, limit=2),
+            [alpha, beta],
+        )
+
+    print(f"RANKING_PREFIX={prefix}")
+
+
+def routing_phase() -> None:
+    """Verify authorized results under the selected search backend."""
+    prefix = sys.argv[2]
+    alpha = f"{prefix}alpha"
+    beta = f"{prefix}beta"
+
+    with client_for(smoke_user("alice")) as alice:
+        check(
+            "routing returns one authorized alpha document",
+            len(listed(alice, text=alpha)),
+            1,
+        )
+
+        check(
+            "routing returns two authorized beta documents",
+            len(listed(alice, text=beta)),
+            2,
+        )
+
+        check(
+            "routing preserves authorized autocomplete",
+            completions(alice, prefix, limit=2),
+            [beta, alpha],
+        )
+
+
 def unavailable_phase() -> None:
     user = smoke_user("alice")
     alice = client_for(user)
@@ -379,5 +557,10 @@ def unavailable_phase() -> None:
 
 
 if __name__ == "__main__":
-    phases = {"search": search_phase, "unavailable": unavailable_phase}
+    phases = {
+        "search": search_phase,
+        "unavailable": unavailable_phase,
+        "ranking": ranking_phase,
+        "routing": routing_phase,
+    }
     phases[sys.argv[1]]()

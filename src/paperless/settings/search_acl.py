@@ -25,6 +25,10 @@ class SearchAclSettings:
     ca_file: Path | None
     timeout_seconds: float
     maximum_candidates: int
+    autocomplete_seconds: float = 5.0
+    autocomplete_terms: int = 200
+    autocomplete_calls: int = 250
+    autocomplete_roots: int = 10_000
 
 
 def _https_url(name: str) -> str:
@@ -97,5 +101,33 @@ def parse_search_acl_settings() -> SearchAclSettings | None:
             10_000,
             1,
             1_000_000,
+        ),
+        autocomplete_seconds=_bounded_number(
+            f"{_PREFIX}AUTOCOMPLETE_SECONDS",
+            get_float_from_env,
+            5.0,
+            0.1,
+            30.0,
+        ),
+        autocomplete_terms=_bounded_number(
+            f"{_PREFIX}AUTOCOMPLETE_TERMS",
+            get_int_from_env,
+            200,
+            1,
+            10000,
+        ),
+        autocomplete_calls=_bounded_number(
+            f"{_PREFIX}AUTOCOMPLETE_CALLS",
+            get_int_from_env,
+            250,
+            1,
+            10000,
+        ),
+        autocomplete_roots=_bounded_number(
+            f"{_PREFIX}AUTOCOMPLETE_ROOTS",
+            get_int_from_env,
+            10000,
+            1,
+            1000000,
         ),
     )

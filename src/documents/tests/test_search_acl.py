@@ -108,24 +108,44 @@ class FakeAcl:
             ]
             return httpx.Response(200, json={"hits": hits})
         if operation == "suggestions":
-            words, cursor = self._page(self.suggestions, body)
             viewer = body["viewer"]
             words = [
                 word
-                for word in words
-                if viewer.get("unrestricted")
-                or word not in self.term_readers
-                or viewer["userId"] in self.term_readers[word]
+                for page in self.suggestions
+                for word in page
+                if word.startswith(body["prefix"])
+                and (
+                    viewer.get("unrestricted")
+                    or word not in self.term_readers
+                    or viewer["userId"] in self.term_readers[word]
+                )
             ]
+            counts = {
+                word: len(
+                    {root for page in self.support.get(word, []) for root in page},
+                )
+                for word in words
+            }
+            words = sorted(
+                (word for word in words if counts[word]),
+                key=lambda word: (-counts[word], word),
+            )
+            # Preserve the fixture's page boundaries while returning a valid ranked stream.
+            sizes = [len(page) for page in self.suggestions]
+            pages = []
+            for size in sizes:
+                if words:
+                    pages.append(words[:size])
+                    words = words[size:]
+            if words:
+                pages.append(words)
+            words, cursor = self._page(pages or [[]], body)
             return httpx.Response(
                 200,
                 json={
                     "sessionToken": "session",
                     "expiresAt": "2030-01-01T00:00:00Z",
-                    "suggestions": [
-                        suggestion(word, len(words) - index)
-                        for index, word in enumerate(words)
-                    ],
+                    "suggestions": [suggestion(word, counts[word]) for word in words],
                     "hasMore": cursor is not None,
                     "nextCursor": cursor,
                 },
@@ -1185,6 +1205,206 @@ def verified_terms(acl: FakeAcl) -> list[str]:
 
 
 class TestAutocomplete:
+    def test_content_change_during_final_revalidation_fails_closed(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+        mocker: MockerFixture,
+    ) -> None:
+        from documents import search_acl
+
+        document = DocumentFactory.create(content="invoice")
+        acl.suggestions = [["invoice"]]
+        acl.support = {"invoice": [[document.pk]]}
+        original = search_acl._current_words
+        calls = 0
+
+        def change_before_second_read(user, ids):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                Document.objects.filter(pk=document.pk).update(content="changed")
+            return original(user, ids)
+
+        mocker.patch.object(
+            search_acl,
+            "_current_words",
+            side_effect=change_before_second_read,
+        )
+        assert suggest(admin_client).status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+    @pytest.mark.parametrize(
+        ("budget", "value"),
+        [
+            ("autocomplete_terms", 1),
+            ("autocomplete_calls", 1),
+            ("autocomplete_roots", 1),
+        ],
+    )
+    def test_exhausted_budget_fails_closed(
+        self,
+        acl: FakeAcl,
+        acl_settings: SearchAclSettings,
+        settings: Settings,
+        admin_client: APIClient,
+        budget: str,
+        value: int,
+    ) -> None:
+        document = DocumentFactory.create(content="invoice inventory")
+        acl.suggestions = [["invoice", "inventory"]]
+        acl.support = {word: [[document.pk]] for word in acl.suggestions[0]}
+        settings.SEARCH_ACL = replace(acl_settings, **{budget: value})
+        assert suggest(admin_client).status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+    @pytest.mark.parametrize("change", ["none", "owner", "group", "deadline", "count"])
+    def test_strict_bound_revalidates_before_skipping_support(
+        self,
+        acl,
+        mocker,
+        change,
+    ):
+        from documents import search_acl
+
+        reader = make_user(username="reader")
+        other = make_user(username="other")
+        group = Group.objects.create(name="readers")
+        reader.groups.add(group)
+        docs = DocumentFactory.create_batch(2, owner=reader, content="invoice invoice")
+        acl.suggestions = [["invoice"], ["inventory"]]
+        acl.support = {
+            "invoice": [[docs[0].pk, docs[0].pk, docs[1].pk]],
+            "inventory": [[docs[0].pk]],
+        }
+        clock = mocker.patch.object(search_acl, "time", wraps=search_acl.time)
+        clock.monotonic.return_value = 1
+
+        def hook(operation, body):
+            if operation == "suggestions/supporting-documents" and change == "count":
+                acl.support["invoice"] = [[docs[0].pk]]
+            if operation == "suggestions" and "cursor" in body:
+                if change == "owner":
+                    Document.objects.filter(pk=docs[0].pk).update(owner=other)
+                if change == "group":
+                    reader.groups.remove(group)
+                if change == "deadline":
+                    clock.monotonic.return_value = 100
+
+        acl.on_request = hook
+        response = suggest(client_for(reader), limit=1)
+        if change == "none":
+            assert response.data == ["invoice"]
+        else:
+            assert response.status_code == 503
+        assert verified_terms(acl) == ["invoice"]
+
+    def test_newly_visible_support_of_losing_term_invalidates_cutoff(self, acl):
+        reader = make_user(username="reader")
+        other = make_user(username="other")
+        denied = DocumentFactory.create(owner=other, content="invoice")
+        docs = DocumentFactory.create_batch(
+            3,
+            owner=reader,
+            content="inventory invoice",
+        )
+        acl.suggestions = [["invoice", "inventory"], ["invite"]]
+        acl.support = {
+            "invoice": [[denied.pk, docs[0].pk, docs[1].pk]],
+            "inventory": [[d.pk for d in docs]],
+            "invite": [[docs[0].pk]],
+        }
+
+        def grant(operation, body):
+            if operation == "suggestions" and "cursor" in body:
+                assign_perm("view_document", reader, denied)
+
+        acl.on_request = grant
+        assert suggest(client_for(reader), limit=1).status_code == 503
+        assert "invite" not in verified_terms(acl)
+
+    @pytest.mark.django_db(transaction=True)
+    def test_authoritative_query_bypasses_enabled_read_cache(
+        self,
+        acl,
+        settings,
+        mocker,
+    ):
+        from cachalot.settings import cachalot_settings
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from documents import search_acl
+
+        settings.CACHES = {
+            **settings.CACHES,
+            "read-cache": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "autocomplete",
+            },
+        }
+        settings.CACHALOT_ENABLED = True
+        cachalot_settings.reload()
+        reader = make_user(username="reader")
+        doc = DocumentFactory.create(owner=reader, content="invoice")
+        acl.suggestions = [["invoice"]]
+        acl.support = {"invoice": [[doc.pk]]}
+
+        def probe():
+            return list(
+                Document.objects.filter(pk=doc.pk).values_list("content", flat=True),
+            )
+
+        probe()
+        with CaptureQueriesContext(connection) as cached:
+            probe()
+        assert len(cached) == 0
+        original = search_acl._current_words
+
+        def observe(user, ids):
+            with CaptureQueriesContext(connection) as authoritative:
+                probe()
+            assert len(authoritative) > 0
+            return original(user, ids)
+
+        mocker.patch.object(search_acl, "_current_words", side_effect=observe)
+        assert suggest(client_for(reader)).data == ["invoice"]
+
+    def test_later_candidate_page_failure_discards_provisional_result(
+        self,
+        acl,
+        admin_client,
+    ):
+        document = DocumentFactory.create(content="invoice inventory")
+        acl.suggestions = [["invoice"], ["inventory"]]
+        acl.support = {word: [[document.pk]] for word in ["invoice", "inventory"]}
+
+        def fail(operation, body):
+            if operation == "suggestions" and "cursor" in body:
+                raise httpx.ReadTimeout("timeout")
+
+        acl.on_request = fail
+        assert suggest(admin_client, limit=1).status_code == 503
+
+    def test_authorized_frequency_reorders_stale_indexed_counts(
+        self,
+        acl: FakeAcl,
+    ) -> None:
+        user = make_user(username="reader")
+        other = make_user(username="other")
+        mine = DocumentFactory.create(owner=user, content="invoice inventory")
+        second = DocumentFactory.create(owner=user, content="inventory inventory")
+        hidden = DocumentFactory.create_batch(2, owner=other, content="invoice")
+        acl.suggestions = [["invoice"], ["inventory"]]
+        acl.support = {
+            "invoice": [[mine.pk, *(doc.pk for doc in hidden)]],
+            "inventory": [[mine.pk, second.pk]],
+        }
+
+        response = suggest(client_for(user), limit=1)
+
+        assert response.status_code == 200
+        assert response.data == ["inventory"]
+        assert len(acl.sent("suggestions")) == 2
+
     @pytest.fixture
     def no_local_terms(self, mocker: MockerFixture):
         return mocker.patch.object(
@@ -1210,7 +1430,7 @@ class TestAutocomplete:
         request["viewer"]["groupIds"].sort()
         assert request == {
             "prefix": "inv",
-            "limit": 3,
+            "limit": 100,
             "viewer": {"userId": user.pk, "groupIds": [g.pk for g in groups]},
         }
 
@@ -1222,7 +1442,7 @@ class TestAutocomplete:
         suggest(admin_client, limit=5000)
 
         assert acl.sent("suggestions") == [
-            {"prefix": "inv", "limit": 1000, "viewer": {"unrestricted": True}},
+            {"prefix": "inv", "limit": 100, "viewer": {"unrestricted": True}},
         ]
 
     def test_only_current_terms_of_viewable_documents_are_disclosed(
@@ -1255,7 +1475,7 @@ class TestAutocomplete:
         assert response.data == ["invoice"]
         first = {
             "prefix": "inv",
-            "limit": 10,
+            "limit": 100,
             "viewer": {"userId": user.pk, "groupIds": []},
         }
         assert acl.sent("suggestions") == [
@@ -1265,7 +1485,7 @@ class TestAutocomplete:
         # A term that does not start with the prefix is not even verified
         assert "unrelated" not in verified_terms(acl)
 
-    def test_keeps_the_service_order_and_verifies_no_more_than_the_limit(
+    def test_ranks_all_candidates_before_applying_limit(
         self,
         acl: FakeAcl,
         admin_client: APIClient,
@@ -1277,9 +1497,9 @@ class TestAutocomplete:
 
         response = suggest(admin_client, limit=2)
 
-        assert response.data == ["invoice", "inventory"]
-        assert verified_terms(acl) == ["invoice", "inventory"]
-        assert len(acl.sent("suggestions")) == 1
+        assert response.data == ["inventory", "invest"]
+        assert len(verified_terms(acl)) == 4
+        assert len(acl.sent("suggestions")) == 2
 
     def test_a_rejected_term_is_replaced_by_the_next_one(
         self,
@@ -1294,10 +1514,10 @@ class TestAutocomplete:
 
         response = suggest(admin_client, limit=2)
 
-        assert response.data == ["invoice", "inventory"]
-        assert verified_terms(acl) == ["invstale", "invoice", "inventory"]
+        assert response.data == ["inventory", "invitation"]
+        assert len(verified_terms(acl)) == 4
 
-    def test_one_current_supporting_document_is_enough(
+    def test_counts_supports_on_all_pages(
         self,
         acl: FakeAcl,
         admin_client: APIClient,
@@ -1307,7 +1527,7 @@ class TestAutocomplete:
         acl.support = {"invoice": [[d.pk] for d in documents]}
 
         assert suggest(admin_client).data == ["invoice"]
-        assert verified_terms(acl) == ["invoice"]
+        assert verified_terms(acl) == ["invoice", "invoice"]
 
     def test_calls_do_not_depend_on_terms_the_user_cannot_see(
         self,
@@ -1556,7 +1776,6 @@ class TestAccessChangesDuringATraversal:
         assert listed_ids(response) == [shared.kept.pk]
         assert "invlost" not in str(response.data["results"])
 
-    # With 2 the limit is reached before the change, with 10 it never is
     @pytest.mark.parametrize("limit", [2, 10])
     def test_autocomplete_does_not_disclose_its_terms(
         self,
@@ -1581,7 +1800,8 @@ class TestAccessChangesDuringATraversal:
 
         response = suggest(client_for(shared.user), limit=limit)
 
-        assert response.data == ["invoice", "invkept"]
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert set(response.data) == {"detail"}
 
 
 class TestLegacyBehaviourIsKept:

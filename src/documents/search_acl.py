@@ -18,6 +18,7 @@ import logging
 import re
 import ssl
 import time
+from contextlib import ExitStack
 from contextlib import contextmanager
 from html import escape
 from html import unescape
@@ -27,7 +28,10 @@ from typing import Final
 from uuid import uuid4
 
 import httpx
+from cachalot.api import cachalot_disabled
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ObjectDoesNotExist
 from django.utils.translation import gettext_lazy as _
 from rest_framework import status
 from rest_framework.exceptions import APIException
@@ -210,10 +214,8 @@ def autocomplete(
 ) -> list[str]:
     """Words starting with ``term``, as ``TantivyBackend.autocomplete``.
 
-    When delegated, Search only proposes words of documents the user could view
-    when they were published, in its own order. A word is only returned if a
-    document the user may view now contains it now, and no more words than
-    needed to fill ``limit`` are checked.
+    Count current support until exhaustion or a strictly smaller upper bound.
+    Revalidate all examined frequencies before applying the public limit.
     """
     config = settings.SEARCH_ACL
     if config is None:
@@ -221,26 +223,146 @@ def autocomplete(
     prefix = ascii_fold(term.lower())
     if not prefix:
         return []
+    deadline = time.monotonic() + config.autocomplete_seconds
 
-    request = {
-        "prefix": prefix,
-        "limit": min(limit, _PAGE_LIMIT),
-        "viewer": _viewer(user),
-    }
-    # Each verified word, in service order, with the document that has it
-    verified: dict[str, int] = {}
-    with _acl_session(config) as call:
-        for word, support in _proposed_terms(call, request):
-            doc_id = _supporting_document(call, support, word, user)
-            if doc_id is None:
-                continue
-            verified[word] = doc_id
-            if len(verified) == limit:
-                # Access or content may have changed during the later calls
-                verified = _still_supported(user, verified)
-                if len(verified) == limit:
-                    return list(verified)
-        return list(_still_supported(user, verified))
+    def fresh_user() -> User:
+        try:
+            current = get_user_model()._default_manager.get(pk=user.pk)
+        except ObjectDoesNotExist:
+            raise _DependencyFailure("autocomplete viewer changed") from None
+        if not current.is_active or not current.has_perm("documents.view_document"):
+            raise _DependencyFailure("autocomplete viewer changed")
+        return current
+
+    terms: dict[str, set[int]] = {}
+    seen_terms: set[str] = set()
+    previous: tuple[int, str] | None = None
+    root_references = 0
+
+    def check_deadline() -> None:
+        if time.monotonic() >= deadline:
+            raise _DependencyFailure("autocomplete deadline exceeded")
+
+    def parse_term(item: Any) -> tuple[str, str, int]:
+        nonlocal previous
+        check_deadline()
+        word, token = _suggestion(item)
+        count = _positive_int(item.get("documentCount"), "documentCount")
+        if not word.startswith(prefix) or word in seen_terms:
+            raise _DependencyFailure("invalid suggestion ordering")
+        if previous is not None and (
+            count > previous[0] or (count == previous[0] and word <= previous[1])
+        ):
+            raise _DependencyFailure("invalid suggestion ordering")
+        seen_terms.add(word)
+        if len(seen_terms) > config.autocomplete_terms:
+            raise _DependencyFailure("autocomplete term budget exceeded")
+        previous = (count, word)
+        return word, token, count
+
+    def parse_root(value: Any) -> int:
+        nonlocal root_references
+        check_deadline()
+        root_references += 1
+        if root_references > config.autocomplete_roots:
+            raise _DependencyFailure("autocomplete root budget exceeded")
+        return _document_id(value)
+
+    provisional: dict[str, int] = {}
+
+    def finish(bound: int) -> list[str]:
+        # Include all indexed references, even roots that did not initially qualify.
+        by_root: dict[int, set[str]] = {}
+        for word, roots in terms.items():
+            for root in roots:
+                by_root.setdefault(root, set()).add(word)
+        current = fresh_user()
+        if _viewer(current) != viewer:
+            raise _DependencyFailure("autocomplete viewer changed")
+        counts = dict.fromkeys(terms, 0)
+        ids = list(by_root)
+        for start in range(0, len(ids), _PAGE_LIMIT):
+            check_deadline()
+            for root, vocabulary in _current_words(
+                current,
+                ids[start : start + _PAGE_LIMIT],
+            ):
+                for word in by_root[root].intersection(vocabulary):
+                    counts[word] += 1
+                check_deadline()
+        if counts != provisional or _viewer(fresh_user()) != viewer:
+            raise _DependencyFailure("autocomplete state changed")
+        result = sorted(
+            (word for word in counts if counts[word]),
+            key=lambda word: (-counts[word], word),
+        )[:limit]
+        if bound and (len(result) < limit or counts[result[-1]] <= bound):
+            raise _DependencyFailure("autocomplete ranking changed")
+        check_deadline()
+        return result
+
+    with (
+        _acl_session(
+            config,
+            deadline=deadline,
+            maximum_calls=config.autocomplete_calls,
+        ) as call,
+        ExitStack() as reads,
+    ):
+        # Cachalot restores its thread-local flag after a normal context exit.
+        # Run that cleanup even when validation raises inside this request.
+        if settings.CACHALOT_ENABLED:
+            cache_scope = ExitStack()
+            cache_scope.enter_context(cachalot_disabled())
+            reads.callback(cache_scope.close)
+        current = fresh_user()
+        viewer = _viewer(current)
+        request = {"prefix": prefix, "limit": 100, "viewer": viewer}
+        for body, candidates in _pages(
+            call,
+            "suggestions",
+            request,
+            "suggestions",
+            parse_term,
+            echo=("sessionToken",),
+        ):
+            session = _string(body, "sessionToken")
+            for word, token, indexed_count in candidates:
+                if (
+                    sum(count > indexed_count for count in provisional.values())
+                    >= limit
+                ):
+                    return finish(indexed_count)
+                roots: set[int] = set()
+                support = {
+                    "sessionToken": session,
+                    "termToken": token,
+                    "limit": _PAGE_LIMIT,
+                }
+                for _page, ids in _pages(
+                    call,
+                    "suggestions/supporting-documents",
+                    support,
+                    "rootDocumentIds",
+                    parse_root,
+                ):
+                    roots.update(ids)
+                    check_deadline()
+                if len(roots) != indexed_count:
+                    raise _DependencyFailure("inconsistent suggestion support")
+                terms[word] = roots
+                frequency = 0
+                ids = list(roots)
+                for start in range(0, len(ids), _PAGE_LIMIT):
+                    check_deadline()
+                    for _, vocabulary in _current_words(
+                        current,
+                        ids[start : start + _PAGE_LIMIT],
+                    ):
+                        frequency += word in vocabulary
+                        check_deadline()
+                provisional[word] = frequency
+        return finish(0)
 
 
 def _contract_mode(search_mode: SearchMode) -> str:
@@ -341,62 +463,10 @@ def _viewer(user: User) -> dict[str, Any]:
     """Who Search may count documents for, as ``build_permission_filter``."""
     if user.is_superuser:
         return {"unrestricted": True}
-    return {
-        "userId": user.pk,
-        "groupIds": list(user.groups.values_list("pk", flat=True)),
-    }
-
-
-def _proposed_terms(
-    call: AclCall,
-    request: dict[str, Any],
-) -> Iterator[tuple[str, dict[str, str]]]:
-    """Each proposed term with what asks for its supporting documents.
-
-    Further pages are only requested once the caller needs more terms.
-    """
-    for body, new in _pages(
-        call,
-        "suggestions",
-        request,
-        "suggestions",
-        _suggestion,
-        echo=("sessionToken",),
-    ):
-        session = _string(body, "sessionToken")
-        for word, token in new:
-            if word.startswith(request["prefix"]):
-                yield word, {"sessionToken": session, "termToken": token}
-
-
-def _supporting_document(
-    call: AclCall,
-    support: dict[str, str],
-    word: str,
-    user: User,
-) -> int | None:
-    """A document the user may view now that contains ``word`` now, if any."""
-    for _body, new in _pages(
-        call,
-        "suggestions/supporting-documents",
-        support | {"limit": _PAGE_LIMIT},
-        "rootDocumentIds",
-        _document_id,
-    ):
-        for doc_id, words in _current_words(user, new):
-            if word in words:
-                return doc_id
-    return None
-
-
-def _still_supported(user: User, verified: dict[str, int]) -> dict[str, int]:
-    """The words whose document the user may still view and still has them."""
-    words = dict(_current_words(user, set(verified.values())))
-    return {
-        word: doc_id
-        for word, doc_id in verified.items()
-        if word in words.get(doc_id, ())
-    }
+    groups = list(user.groups.order_by("pk").values_list("pk", flat=True)[:1001])
+    if len(groups) > 1000:
+        raise _DependencyFailure("autocomplete viewer exceeds group limit")
+    return {"userId": user.pk, "groupIds": groups}
 
 
 def _current_words(
@@ -418,14 +488,22 @@ def _current_words(
 
 
 @contextmanager
-def _acl_session(config: SearchAclSettings) -> Iterator[AclCall]:
+def _acl_session(
+    config: SearchAclSettings,
+    *,
+    deadline: float | None = None,
+    maximum_calls: int | None = None,
+) -> Iterator[AclCall]:
     """Authenticated ACL calls sharing one correlation ID and one deadline.
 
     Whatever fails while the session is open ends as ``SearchUnavailable``,
     except an error the user can fix by editing the query.
     """
     correlation_id = str(uuid4())
-    deadline = time.monotonic() + _TRAVERSAL_SECONDS
+    deadline = (
+        deadline if deadline is not None else time.monotonic() + _TRAVERSAL_SECONDS
+    )
+    calls = 0
     try:
         with httpx.Client(
             verify=ssl.create_default_context(cafile=config.ca_file),
@@ -439,6 +517,10 @@ def _acl_session(config: SearchAclSettings) -> Iterator[AclCall]:
             }
 
             def call(operation: str, request: dict[str, Any]) -> dict[str, Any]:
+                nonlocal calls
+                calls += 1
+                if maximum_calls is not None and calls > maximum_calls:
+                    raise _DependencyFailure("autocomplete call budget exceeded")
                 http_status, body = _post(
                     client,
                     f"{config.url}/api/v1/search/{operation}",
@@ -556,6 +638,10 @@ def _post(
         url,
         # Uncompressed, so that the size bound is the size in memory
         headers={**(headers or {}), "Accept-Encoding": "identity"},
+        timeout=min(
+            client.timeout.connect or 30.0,
+            max(0.001, deadline - time.monotonic()),
+        ),
         **kwargs,
     ) as response:
         for chunk in response.iter_raw():
