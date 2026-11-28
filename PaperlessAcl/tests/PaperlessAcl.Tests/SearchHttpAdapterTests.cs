@@ -174,17 +174,17 @@ public sealed class SearchHttpAdapterTests
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         var options = builder.Services.AddHistoricalOcr(builder.Configuration, builder.Environment);
-        var g5 = builder.Services.AddG5ConnectorAuthentication(builder.Configuration);
-        if (g5) builder.Services.AddG5Runtime(builder.Configuration);
-        var comparison = builder.Services.AddG5Comparison(builder.Configuration, g5);
-        var reprocess = builder.Services.AddG5Reprocess(builder.Configuration, g5);
+        var g5 = builder.Services.AddOcrConnectorAuthentication(builder.Configuration);
+        if (g5) builder.Services.AddOcrConnector(builder.Configuration);
+        var comparison = builder.Services.AddOcrComparison(builder.Configuration, g5);
+        var reprocess = builder.Services.AddOcrReprocessing(builder.Configuration, g5);
         var intake = builder.Services.AddG4Intake(builder.Configuration, g5);
         await using var app = builder.Build();
         Assert.Null(app.Services.GetService<ISearchAclAdapter>());
         Assert.Null(app.Services.GetService<SearchHttpAdapter>());
-        app.MapG5Connector(g5);
-        app.MapG5Comparison(comparison);
-        app.MapG5Reprocess(reprocess);
+        app.MapOcrConnector(g5);
+        app.MapOcrComparison(comparison);
+        app.MapOcrReprocessing(reprocess);
         app.MapG4Intake(intake);
         app.MapOcrEndpoints(options is not null);
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
