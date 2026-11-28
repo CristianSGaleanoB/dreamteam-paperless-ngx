@@ -12,14 +12,14 @@ namespace PaperlessAcl.Ocr.Models.Legacy;
 /// <param name="MailRuleId">Optional legacy mail-rule identity.</param>
 /// <param name="SizeBytes">Original source byte length.</param>
 public sealed record LegacyConsumableDocument(
-    string SourcePath,
-    string OriginalFilename,
-    string MimeType,
-    string Checksum,
-    int? DocumentId = null,
-    int? RootDocumentId = null,
-    int? MailRuleId = null,
-    long SizeBytes = 0);
+	string SourcePath,
+	string OriginalFilename,
+	string MimeType,
+	string Checksum,
+	int? DocumentId = null,
+	int? RootDocumentId = null,
+	int? MailRuleId = null,
+	long SizeBytes = 0);
 
 /// <summary>
 /// OCR options read from ApplicationConfiguration and Django settings.
@@ -32,13 +32,13 @@ public sealed record LegacyConsumableDocument(
 /// <param name="Dpi">Historical source DPI option.</param>
 /// <param name="UserArgs">Historical user argument representation; active contracts separately constrain supported options.</param>
 public sealed record LegacyOcrConfig(
-    string Language = "eng",
-    string Mode = "auto",
-    string OutputType = "pdfa",
-    bool ProduceArchive = true,
-    bool AllowRemoteOcr = false,
-    int Dpi = 300,
-    string? UserArgs = null);
+	string Language = "eng",
+	string Mode = "auto",
+	string OutputType = "pdfa",
+	bool ProduceArchive = true,
+	bool AllowRemoteOcr = false,
+	int Dpi = 300,
+	string? UserArgs = null);
 
 /// <summary>
 /// Result in the shape the legacy model expects for persistence.
@@ -53,12 +53,12 @@ public sealed record LegacyOcrConfig(
 /// <param name="TaskStatus">Legacy-shaped task status marker.</param>
 /// <param name="ArchiveContentBase64">Optional historical archive bytes encoded for the legacy result.</param>
 public sealed record LegacyDocumentResult(
-    int? DocumentId,
-    string ExtractedText,
-    string? ArchiveFilename,
-    string? ArchiveChecksum,
-    int PageCount,
-    bool IsSuccess,
-    string? ErrorMessage = null,
-    string? TaskStatus = "SUCCESS",
-    string? ArchiveContentBase64 = null);
+	int? DocumentId,
+	string ExtractedText,
+	string? ArchiveFilename,
+	string? ArchiveChecksum,
+	int PageCount,
+	bool IsSuccess,
+	string? ErrorMessage = null,
+	string? TaskStatus = "SUCCESS",
+	string? ArchiveContentBase64 = null);

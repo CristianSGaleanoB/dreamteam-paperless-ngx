@@ -16,11 +16,11 @@ public sealed record OcrJobStatus(Guid JobId, JobStatus Status, string? Detail =
 /// </summary>
 public interface IOcrStatusClient
 {
-    /// <summary>Reads historical ACL job status; authentication is a hosting concern, not enforced by this interface.</summary>
-    /// <param name="jobId">Historical ACL job identity; distinct from active request/generation identity.</param>
-    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
-    /// <returns>A task yielding historical ACL status without recognized text, or null for an unknown job.</returns>
-    Task<OcrJobStatus?> GetJobStatusAsync(Guid jobId, CancellationToken ct = default);
+  /// <summary>Reads historical ACL job status; authentication is a hosting concern, not enforced by this interface.</summary>
+  /// <param name="jobId">Historical ACL job identity; distinct from active request/generation identity.</param>
+  /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+  /// <returns>A task yielding historical ACL status without recognized text, or null for an unknown job.</returns>
+  Task<OcrJobStatus?> GetJobStatusAsync(Guid jobId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -28,23 +28,23 @@ public interface IOcrStatusClient
 /// </summary>
 public sealed class JobStoreOcrStatusClient : IOcrStatusClient
 {
-    /// <summary>Historical ACL status store; no service REST result lookup occurs.</summary>
-    private readonly IJobStore _jobStore;
+  /// <summary>Historical ACL status store; no service REST result lookup occurs.</summary>
+  private readonly IJobStore _jobStore;
 
-    /// <summary>Requires the historical local job-status boundary.</summary>
-    /// <param name="jobStore">Historical job-ID status/idempotency boundary.</param>
-    public JobStoreOcrStatusClient(IJobStore jobStore)
-    {
-        _jobStore = jobStore ?? throw new ArgumentNullException(nameof(jobStore));
-    }
+  /// <summary>Requires the historical local job-status boundary.</summary>
+  /// <param name="jobStore">Historical job-ID status/idempotency boundary.</param>
+  public JobStoreOcrStatusClient(IJobStore jobStore)
+  {
+	_jobStore = jobStore ?? throw new ArgumentNullException(nameof(jobStore));
+  }
 
-    /// <summary>Projects historical job state and detail without returning OCR text.</summary>
-    /// <param name="jobId">Historical ACL job identity; distinct from active request/generation identity.</param>
-    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
-    /// <returns>A task yielding historical ACL status without recognized text, or null for an unknown job.</returns>
-    public async Task<OcrJobStatus?> GetJobStatusAsync(Guid jobId, CancellationToken ct = default)
-    {
-        var record = await _jobStore.GetJobAsync(jobId, ct);
-        return record is null ? null : new OcrJobStatus(record.JobId, record.Status, record.ErrorReason);
-    }
+  /// <summary>Projects historical job state and detail without returning OCR text.</summary>
+  /// <param name="jobId">Historical ACL job identity; distinct from active request/generation identity.</param>
+  /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+  /// <returns>A task yielding historical ACL status without recognized text, or null for an unknown job.</returns>
+  public async Task<OcrJobStatus?> GetJobStatusAsync(Guid jobId, CancellationToken ct = default)
+  {
+	var record = await _jobStore.GetJobAsync(jobId, ct);
+	return record is null ? null : new OcrJobStatus(record.JobId, record.Status, record.ErrorReason);
+  }
 }

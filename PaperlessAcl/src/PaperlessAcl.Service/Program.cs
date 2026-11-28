@@ -25,12 +25,12 @@ var app = builder.Build();
 app.Services.GetService<IStartupValidator>()?.Validate();
 if (processingEnabled)
 {
-    _ = app.Services.GetRequiredService<PaperlessAcl.Ocr.Infrastructure.Events.OcrEventConnector>();
+  _ = app.Services.GetRequiredService<PaperlessAcl.Ocr.Infrastructure.Events.OcrEventConnector>();
 }
 if (processingEnabled || searchAuthenticationEnabled)
 {
-    app.UseAuthentication();
-    app.UseAuthorization();
+  app.UseAuthentication();
+  app.UseAuthorization();
 }
 // These routes map intent, exchange events and materialize committed receipts. They do not
 // execute OCR or write canonical document rows; OCR Service receives work only through events.
@@ -42,16 +42,16 @@ if (azureAdministration) AzureConfigurationClient.Map(app);
 app.MapSearchGateway(searchGatewayEnabled);
 
 if (options is not null)
-    app.Logger.LogInformation(
-        "ACL started: Transport={Transport} JobStore={JobStore} ClaimCheck={ClaimCheck}",
-        options.Transport, options.JobStore, options.ClaimCheck);
+  app.Logger.LogInformation(
+	  "ACL started: Transport={Transport} JobStore={JobStore} ClaimCheck={ClaimCheck}",
+	  options.Transport, options.JobStore, options.ClaimCheck);
 else
-    app.Logger.LogInformation("ACL started with historical adapters and routes excluded.");
+  app.Logger.LogInformation("ACL started with historical adapters and routes excluded.");
 
 if (options?.ClaimCheck == AclBackends.S3ClaimCheck)
 {
-    var store = (S3ClaimCheckStore)app.Services.GetRequiredService<IClaimCheckStore>();
-    await store.EnsureBucketExistsAsync(options.S3.Region ?? "us-east-1");
+  var store = (S3ClaimCheckStore)app.Services.GetRequiredService<IClaimCheckStore>();
+  await store.EnsureBucketExistsAsync(options.S3.Region ?? "us-east-1");
 }
 
 app.MapOcrEndpoints(options is not null);
