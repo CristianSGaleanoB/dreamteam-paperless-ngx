@@ -27,6 +27,15 @@ internal static partial class SearchJson
     {
         writer.WriteString("prefix", request.Prefix);
         writer.WriteNumber("limit", request.Limit);
+        writer.WriteStartObject("viewer");
+        if (request.Viewer.UserId is { } userId)
+        {
+            writer.WriteNumber("userId", userId);
+            WriteIds(writer, "groupIds", request.Viewer.GroupIds);
+        }
+        else
+            writer.WriteBoolean("unrestricted", true);
+        writer.WriteEndObject();
         Optional(writer, "sessionToken", request.SessionToken);
         Optional(writer, "cursor", request.Cursor);
     });
@@ -43,9 +52,7 @@ internal static partial class SearchJson
     {
         writer.WriteString("mode", Mode(request.Mode));
         writer.WriteString("queryText", request.QueryText);
-        writer.WriteStartArray("rootDocumentIds");
-        foreach (var id in request.RootDocumentIds) writer.WriteNumberValue(id);
-        writer.WriteEndArray();
+        WriteIds(writer, "rootDocumentIds", request.RootDocumentIds);
     });
 
     private static string Mode(SearchMode mode) => mode switch
@@ -77,6 +84,13 @@ internal static partial class SearchJson
     private static void Optional(Utf8JsonWriter writer, string name, string? value)
     {
         if (value is not null) writer.WriteString(name, value);
+    }
+
+    private static void WriteIds(Utf8JsonWriter writer, string name, IReadOnlyList<long> ids)
+    {
+        writer.WriteStartArray(name);
+        foreach (var id in ids) writer.WriteNumberValue(id);
+        writer.WriteEndArray();
     }
 
     private static string Write(Action<Utf8JsonWriter> write)
@@ -136,8 +150,9 @@ internal static partial class SearchJson
         var expires = Timestamp(Required(root, "expiresAt"));
         var suggestions = Array(root, "suggestions", item =>
         {
-            Object(item, "term", "termToken");
-            return new TermSuggestion(Text(Required(item, "term"), 1), Token(Required(item, "termToken")));
+            Object(item, "term", "termToken", "documentCount");
+            return new TermSuggestion(Text(Required(item, "term"), 1), Token(Required(item, "termToken")),
+                Integer(Required(item, "documentCount"), 1));
         });
         var (more, cursor) = Page(root);
         return new(session, expires, suggestions, more, cursor);

@@ -27,13 +27,16 @@ import redis
 from django.utils import timezone
 
 from documents.models import Document
+from documents.search._backend import _DocumentViewerStream
 
 _BROKER_URL = "redis://search:6379"
 _STREAM = "search.indexing.v1"
 
 
 def publish_upserts(documents) -> int:
-    return _publish(_envelope("upsert", doc.pk, payload_of=doc) for doc in documents)
+    # The viewers a Tantivy rebuild indexes, so that both indexes agree on them
+    stream = _DocumentViewerStream(documents, chunk_size=1000)
+    return _publish(_envelope("upsert", doc.pk, doc, grant) for doc, grant in stream)
 
 
 def publish_deletes(document_ids) -> int:
@@ -49,7 +52,7 @@ def _publish(envelopes) -> int:
     return count
 
 
-def _envelope(operation: str, document_id: int, payload_of=None) -> dict:
+def _envelope(operation: str, document_id: int, payload_of=None, grant=None) -> dict:
     # A later publication must always win, so the clock is the revision.
     revision = time.time_ns() // 1000
     envelope = {
@@ -62,11 +65,11 @@ def _envelope(operation: str, document_id: int, payload_of=None) -> dict:
         "correlationId": str(uuid.uuid4()),
     }
     if payload_of is not None:
-        envelope["payload"] = _projection(payload_of, revision)
+        envelope["payload"] = _projection(payload_of, grant, revision)
     return envelope
 
 
-def _projection(doc: Document, revision: int) -> dict:
+def _projection(doc: Document, grant, revision: int) -> dict:
     def name_of(related):
         return None if related is None else related.name
 
@@ -77,6 +80,9 @@ def _projection(doc: Document, revision: int) -> dict:
     return {
         "rootDocumentId": doc.pk,
         "revision": revision,
+        "ownerId": doc.owner_id,
+        "viewerUserIds": grant.viewer_ids,
+        "viewerGroupIds": grant.viewer_group_ids,
         "effectiveContentVersionId": None,
         "effectiveContentVersionIndex": None,
         "title": doc.title,

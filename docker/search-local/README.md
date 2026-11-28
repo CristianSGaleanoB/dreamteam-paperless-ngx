@@ -52,6 +52,8 @@ lo que recibe:
   título no resalta el contenido.
 - Búsqueda global.
 - Autocompletado: solo sugiere términos de documentos que el usuario puede ver.
+  Un documento recién compartido (con un usuario o un grupo) aporta sus términos
+  cuando se vuelve a publicar (`bash stack.sh seed`).
 - Documentos similares (`more_like_id`). Con un documento de partida que el
   usuario no puede ver responde **403**.
 - Selección masiva sobre cualquiera de esas búsquedas, `more_like_id` incluido.
@@ -75,8 +77,7 @@ lo que recibe:
 ## Qué no comprueba `smoke`
 
 - Un fallo solo de los resaltados: al parar Search falla antes la búsqueda.
-- Resaltados de notas, versiones de documentos, grupos de usuarios y la
-  interfaz web.
+- Resaltados de notas, versiones de documentos y la interfaz web.
 
 ## Opciones
 

@@ -9,7 +9,7 @@ namespace PaperlessAcl.Service.Endpoints;
 public static class SearchEndpoints
 {
   // Fits two 4096 code point strings even when every character is JSON-escaped, and the three of a
-  // suggestion request unless all of them are escaped supplementary characters.
+  // suggestion request with its largest viewer unless all of them are escaped supplementary characters.
   private const int MaxRequestBytes = 128 * 1024;
   private const string CorrelationHeader = "X-Correlation-Id";
   private const string QueryTooLong = "QUERY_TOO_LONG";

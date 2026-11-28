@@ -44,6 +44,34 @@ be treated as untrusted. Highlight and suggestion results are not authorization
 decisions; Paperless performs the checks described under
 [security and authorization](#security-and-authorization-boundary).
 
+### Suggestion viewer and document counts
+
+A suggestion request requires a `viewer` naming whose documents Search computes
+terms and counts over. It takes exactly one of two forms:
+
+```json
+{"prefix": "invo", "limit": 10, "viewer": {"unrestricted": true}}
+{"prefix": "invo", "limit": 10, "viewer": {"userId": 3, "groupIds": [7, 9]}}
+```
+
+`userId` and group IDs are positive Int64 Paperless IDs. `groupIds` is required with
+`userId`, may be empty and holds at most 1000 entries. A missing, null, mixed or
+otherwise invalid viewer is a 400 `INVALID_QUERY` and Search is not called. Send the
+same viewer on continuation requests: Search binds the session, term tokens and cursor
+to it and answers a changed viewer with `INVALID_CURSOR`. Supporting-document requests
+carry no viewer; the session already holds it.
+
+Each suggestion in the response carries `documentCount`, an Int64 of at least 1:
+
+```json
+{"term": "invoice", "termToken": "opaque", "documentCount": 4}
+```
+
+A Search response without it, or with a smaller value, is a 500 `INTERNAL_ERROR`.
+The ACL passes `viewer` and `documentCount` through unchanged. It does not check that
+the viewer matches any user: only an authenticated Paperless service may call the
+route, and Paperless owns that assertion.
+
 Configuration keys (environment variables use `__` instead of `:`):
 
 | Key                                                 | Value                                                                       |
@@ -138,6 +166,7 @@ introduced here.
 | CandidateHit / CandidateCount                                    | `CandidateHit`, `CandidateCount`, `CandidateCountRelation`       |
 | SearchCandidatesResponse                                         | `SearchCandidatesResponse`                                       |
 | SuggestTermsRequest / Response / TermSuggestion                  | Same-named models, `SuggestTermsAsync`                           |
+| Suggestion viewer                                                | `SearchViewer`                                                   |
 | SuggestionSupportRequest / Response                              | Same-named models, `GetSuggestionSupportAsync`                   |
 | GetHighlightsRequest / Response / HighlightHit / HighlightFields | Same-named models, `GetHighlightsAsync`                          |
 
@@ -148,16 +177,20 @@ reconstruct ranking. Scores and candidate counts are optional. Counts and ranks
 are computed before Paperless authorization, never public authorized totals.
 Supporting roots and suggested terms require Paperless checks; autocomplete also
 requires current term freshness, not just visibility. MORE_LIKE seed authorization
-belongs to Paperless.
+belongs to Paperless. A suggestion's `documentCount` reflects the viewer's documents
+as Search last indexed them, so it is not an authorized total either. See
+[viewer and document counts](#suggestion-viewer-and-document-counts).
 
 ## JSON validation
 
 Request constructors validate local structural invariants: known modes/sorts,
 positive seed IDs, required text (including valid empty text), limits 1–1000,
 Unicode code-point lengths, nonempty opaque tokens, paired suggestion continuation
-tokens, and 1–100 distinct positive highlight IDs. MORE_LIKE forbids query text
+tokens, a required suggestion viewer (positive user ID, at most 1000 positive group
+IDs), and 1–100 distinct positive highlight IDs. MORE_LIKE forbids query text
 and sorting; highlights forbid MORE_LIKE. Requests expose get-only properties so
-record copies cannot bypass validation. Highlight IDs are defensively copied.
+record copies cannot bypass validation. Highlight and viewer group IDs are
+defensively copied.
 
 Domain models are not JSON DTOs. Null optional properties mean **omitted**, not
 explicit JSON null: query/seed alternatives, cursor, sort, session token, score,
@@ -178,7 +211,8 @@ Returned arrays are wrapped as read-only lists. Correlation UUID stays outside t
 body. The HTTP adapter uses the existing `ISearchAclAdapter` interface.
 
 Validation rejects missing fields, disallowed nulls, unknown/case-mismatched or
-duplicate object keys, incorrect JSON types, nonpositive IDs/ranks, negative counts,
+duplicate object keys, incorrect JSON types, nonpositive IDs/ranks/document counts,
+negative counts,
 unknown count relations, nonfinite scores, duplicate support IDs, invalid token
 lengths, invalid timestamps and inconsistent pagination. `hasMore: true` requires a
 nonempty cursor; false requires an explicit null. All strings use Unicode code-point
@@ -237,7 +271,8 @@ if BaseAddress contains a path prefix:
 `SearchJson.Serialize` builds application/json UTF-8 bodies. The corresponding
 reader strictly validates HTTP 200 payloads. Every other status, including 204,
 fails. Requests and responses are disposed; the injected client is not. Returned
-suggestions retain order, session/term tokens, expiration and pagination. Supporting
+suggestions retain order, document counts, session/term tokens, expiration and
+pagination. Supporting
 roots retain IDs and ordering; highlight fields preserve absent versus empty text.
 Each operation also has a [host route](#acl-host-query-routes).
 

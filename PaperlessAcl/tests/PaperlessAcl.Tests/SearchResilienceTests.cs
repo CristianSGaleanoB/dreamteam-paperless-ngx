@@ -263,7 +263,7 @@ public sealed class SearchResilienceTests
     private static async Task<Observation> Invoke(SearchHttpAdapter adapter, int operation, CancellationToken ct = default) => operation switch
     {
         0 => Observe(await adapter.SearchCandidatesAsync(new(SearchMode.Text, 1, ""), Correlation, ct)),
-        1 => Observe(await adapter.SuggestTermsAsync(new("", 1), Correlation, ct)),
+        1 => Observe(await adapter.SuggestTermsAsync(new("", 1, SearchViewer.Unrestricted), Correlation, ct)),
         2 => Observe(await adapter.GetSuggestionSupportAsync(new("s", "t", 1), Correlation, ct)),
         _ => Observe(await adapter.GetHighlightsAsync(new(SearchMode.Text, "", [42]), Correlation, ct))
     };

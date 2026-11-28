@@ -8,7 +8,7 @@ namespace PaperlessAcl.Tests;
 public sealed class SearchAuxiliaryHttpTests
 {
     private static readonly Guid Correlation = Guid.Parse("16c915c4-fc7a-41cf-95dd-5c8768765510");
-    private const string Suggestions = """{"sessionToken":" session /+= ","expiresAt":"2030-01-01T12:05:00Z","suggestions":[{"term":"invoice","termToken":" token /+= "},{"term":"invoices","termToken":"second"}],"hasMore":true,"nextCursor":" next /+= "}""";
+    private const string Suggestions = """{"sessionToken":" session /+= ","expiresAt":"2030-01-01T12:05:00Z","suggestions":[{"term":"invoice","termToken":" token /+= ","documentCount":2},{"term":"invoices","termToken":"second","documentCount":1}],"hasMore":true,"nextCursor":" next /+= "}""";
     private const string Support = """{"rootDocumentIds":[42,9223372036854775807],"hasMore":true,"nextCursor":" next /+= "}""";
     private const string Highlights = """{"hits":[{"rootDocumentId":9223372036854775807,"highlights":{"content":"","notes":"<em>invoice</em>"}},{"rootDocumentId":42,"highlights":{}}]}""";
 
@@ -18,17 +18,17 @@ public sealed class SearchAuxiliaryHttpTests
     public async Task Suggestions_PreserveRequestAndResponse(bool continuation)
     {
         var expected = continuation
-            ? """{"prefix":"invo","limit":10,"sessionToken":" session /+= ","cursor":" cursor /+= "}"""
-            : """{"prefix":"invo","limit":10}""";
+            ? """{"prefix":"invo","limit":10,"viewer":{"userId":3,"groupIds":[7]},"sessionToken":" session /+= ","cursor":" cursor /+= "}"""
+            : """{"prefix":"invo","limit":10,"viewer":{"userId":3,"groupIds":[7]}}""";
         using var handler = ValidHandler("/api/v1/search/suggestions", expected, Suggestions);
         using var client = Client(handler);
-        var request = new SuggestTermsRequest("invo", 10, continuation ? " session /+= " : null, continuation ? " cursor /+= " : null);
+        var request = new SuggestTermsRequest("invo", 10, new(3, [7]), continuation ? " session /+= " : null, continuation ? " cursor /+= " : null);
         var result = await new SearchHttpAdapter(client).SuggestTermsAsync(request, Correlation);
         Assert.True(result.IsSuccess);
         var value = Assert.IsType<SuggestTermsResponse>(result.Value);
         Assert.Equal(" session /+= ", value.SessionToken);
         Assert.Equal(new DateTimeOffset(2030, 1, 1, 12, 5, 0, TimeSpan.Zero), value.ExpiresAt);
-        Assert.Equal(new[] { new TermSuggestion("invoice", " token /+= "), new TermSuggestion("invoices", "second") }, value.Suggestions);
+        Assert.Equal(new[] { new TermSuggestion("invoice", " token /+= ", 2), new TermSuggestion("invoices", "second", 1) }, value.Suggestions);
         Assert.True(value.HasMore);
         Assert.Equal(" next /+= ", value.NextCursor);
         Assert.Equal(1, handler.Calls);
@@ -210,7 +210,7 @@ public sealed class SearchAuxiliaryHttpTests
     private static Observation Observe<T>(SearchResult<T> result) => new(result.IsSuccess, result.Value, result.ErrorCode, result.ErrorMessage, result.IsRetryable, result.Attempts);
     private static async Task<Observation> Invoke(SearchHttpAdapter adapter, int operation, CancellationToken ct = default) => operation switch
     {
-        0 => Observe(await adapter.SuggestTermsAsync(new("invo", 10), Correlation, ct)),
+        0 => Observe(await adapter.SuggestTermsAsync(new("invo", 10, SearchViewer.Unrestricted), Correlation, ct)),
         1 => Observe(await adapter.GetSuggestionSupportAsync(new("s", "t", 10), Correlation, ct)),
         2 => Observe(await adapter.GetHighlightsAsync(new(SearchMode.Text, "invoice", [42]), Correlation, ct)),
         _ => throw new ArgumentOutOfRangeException(nameof(operation))

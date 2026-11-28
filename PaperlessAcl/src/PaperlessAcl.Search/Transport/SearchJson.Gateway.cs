@@ -35,9 +35,9 @@ internal static partial class SearchJson
 
   internal static SuggestTermsRequest ReadSuggestTermsRequest(string json) => ReadRequest(json, root =>
   {
-	Object(root, "prefix", "limit", "sessionToken", "cursor");
+	Object(root, "prefix", "limit", "viewer", "sessionToken", "cursor");
 	return new SuggestTermsRequest(Text(Required(root, "prefix")), ReadLimit(root),
-		OptionalToken(root, "sessionToken"), OptionalToken(root, "cursor"));
+		ReadViewer(Required(root, "viewer")), OptionalToken(root, "sessionToken"), OptionalToken(root, "cursor"));
   });
 
   internal static SuggestionSupportRequest ReadSupportRequest(string json) => ReadRequest(json, root =>
@@ -100,6 +100,7 @@ internal static partial class SearchJson
 	  writer.WriteStartObject();
 	  writer.WriteString("term", suggestion.Term);
 	  writer.WriteString("termToken", suggestion.TermToken);
+	  writer.WriteNumber("documentCount", suggestion.DocumentCount);
 	  writer.WriteEndObject();
 	}
 	writer.WriteEndArray();
@@ -108,9 +109,7 @@ internal static partial class SearchJson
 
   internal static string Serialize(SuggestionSupportResponse response) => Write(writer =>
   {
-	writer.WriteStartArray("rootDocumentIds");
-	foreach (var id in response.RootDocumentIds) writer.WriteNumberValue(id);
-	writer.WriteEndArray();
+	WriteIds(writer, "rootDocumentIds", response.RootDocumentIds);
 	WritePage(writer, response.HasMore, response.NextCursor);
   });
 
@@ -154,6 +153,19 @@ internal static partial class SearchJson
 	  foreach (var mode in Enum.GetValues<SearchMode>())
 		if (value.ValueEquals(Mode(mode))) return mode;
 	throw new SearchRequestRejectedException("INVALID_MODE");
+  }
+
+  // Exactly one form: {"unrestricted": true}, or userId with groupIds.
+  private static SearchViewer ReadViewer(JsonElement value)
+  {
+	if (value.TryGetProperty("unrestricted", out var unrestricted))
+	{
+	  Object(value, "unrestricted");
+	  return unrestricted.ValueKind == JsonValueKind.True ? SearchViewer.Unrestricted : throw Invalid("unrestricted");
+	}
+	Object(value, "userId", "groupIds");
+	return new SearchViewer(Integer(Required(value, "userId"), 1),
+		Array(value, "groupIds", item => Integer(item, 1)));
   }
 
   private static SearchSort ReadSort(JsonElement value)

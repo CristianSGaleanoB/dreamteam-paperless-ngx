@@ -18,8 +18,6 @@ import logging
 import re
 import ssl
 import time
-from collections import Counter
-from collections import defaultdict
 from contextlib import contextmanager
 from html import escape
 from html import unescape
@@ -46,6 +44,7 @@ from documents.versioning import annotate_effective_content
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Collection
     from collections.abc import Iterator
 
     from django.contrib.auth.models import User
@@ -211,8 +210,10 @@ def autocomplete(
 ) -> list[str]:
     """Words starting with ``term``, as ``TantivyBackend.autocomplete``.
 
-    When delegated, a word is only returned, and counted, for documents the user
-    may view now and that contain it now.
+    When delegated, Search only proposes words of documents the user could view
+    when they were published, in its own order. A word is only returned if a
+    document the user may view now contains it now, and no more words than
+    needed to fill ``limit`` are checked.
     """
     config = settings.SEARCH_ACL
     if config is None:
@@ -221,23 +222,32 @@ def autocomplete(
     if not prefix:
         return []
 
-    supporters = _supporting_documents(config, prefix, user)
-    # Read after the traversal, so that changes made meanwhile are honoured
-    words = _current_words(user, set().union(*supporters.values()), set(supporters))
-    frequencies = Counter(
-        word
-        for word, doc_ids in supporters.items()
-        for doc_id in doc_ids
-        if word in words.get(doc_id, ())
-    )
-    return sorted(frequencies, key=lambda word: (-frequencies[word], word))[:limit]
+    request = {
+        "prefix": prefix,
+        "limit": min(limit, _PAGE_LIMIT),
+        "viewer": _viewer(user),
+    }
+    # Each verified word, in service order, with the document that has it
+    verified: dict[str, int] = {}
+    with _acl_session(config) as call:
+        for word, support in _proposed_terms(call, request):
+            doc_id = _supporting_document(call, support, word, user)
+            if doc_id is None:
+                continue
+            verified[word] = doc_id
+            if len(verified) == limit:
+                # Access or content may have changed during the later calls
+                verified = _still_supported(user, verified)
+                if len(verified) == limit:
+                    return list(verified)
+        return list(_still_supported(user, verified))
 
 
 def _contract_mode(search_mode: SearchMode) -> str:
     return "ADVANCED" if search_mode is SearchMode.QUERY else search_mode.name
 
 
-def _viewable(user: User, doc_ids: list[int] | set[int]) -> QuerySet[Document]:
+def _viewable(user: User, doc_ids: Collection[int]) -> QuerySet[Document]:
     """The documents among ``doc_ids`` that ``user`` may view right now."""
     return Document.objects.filter(pk__in=doc_ids).filter(
         pk__in=permitted_document_ids(user),
@@ -327,59 +337,73 @@ def _current_highlights(
     return highlights
 
 
-def _supporting_documents(
-    config: SearchAclSettings,
-    prefix: str,
-    user: User,
-) -> dict[str, set[int]]:
-    """For each candidate term, the supporting documents the user may view.
+def _viewer(user: User) -> dict[str, Any]:
+    """Who Search may count documents for, as ``build_permission_filter``."""
+    if user.is_superuser:
+        return {"unrestricted": True}
+    return {
+        "userId": user.pk,
+        "groupIds": list(user.groups.values_list("pk", flat=True)),
+    }
 
-    Every page of terms and of supporting documents is read: an exact frequency
-    order cannot be established from a part of them.
+
+def _proposed_terms(
+    call: AclCall,
+    request: dict[str, Any],
+) -> Iterator[tuple[str, dict[str, str]]]:
+    """Each proposed term with what asks for its supporting documents.
+
+    Further pages are only requested once the caller needs more terms.
     """
-    supporters: defaultdict[str, set[int]] = defaultdict(set)
-    visible: set[int] = set()
-    with _acl_session(config) as call:
-        terms = []
-        for body, new in _pages(
-            call,
-            "suggestions",
-            {"prefix": prefix, "limit": _PAGE_LIMIT},
-            "suggestions",
-            _suggestion,
-            echo=("sessionToken",),
-        ):
-            session = _string(body, "sessionToken")
-            terms += [
-                (word, session, token) for word, token in new if word.startswith(prefix)
-            ]
-        for word, session, token in terms:
-            request = {
-                "sessionToken": session,
-                "termToken": token,
-                "limit": _PAGE_LIMIT,
-            }
-            for _body, new in _pages(
-                call,
-                "suggestions/supporting-documents",
-                request,
-                "rootDocumentIds",
-                _document_id,
-            ):
-                allowed = _permitted(user, new)
-                supporters[word].update(allowed)
-                visible.update(allowed)
-                if len(visible) > config.maximum_candidates:
-                    raise _DependencyFailure("too many supporting documents")
-    return supporters
+    for body, new in _pages(
+        call,
+        "suggestions",
+        request,
+        "suggestions",
+        _suggestion,
+        echo=("sessionToken",),
+    ):
+        session = _string(body, "sessionToken")
+        for word, token in new:
+            if word.startswith(request["prefix"]):
+                yield word, {"sessionToken": session, "termToken": token}
+
+
+def _supporting_document(
+    call: AclCall,
+    support: dict[str, str],
+    word: str,
+    user: User,
+) -> int | None:
+    """A document the user may view now that contains ``word`` now, if any."""
+    for _body, new in _pages(
+        call,
+        "suggestions/supporting-documents",
+        support | {"limit": _PAGE_LIMIT},
+        "rootDocumentIds",
+        _document_id,
+    ):
+        for doc_id, words in _current_words(user, new):
+            if word in words:
+                return doc_id
+    return None
+
+
+def _still_supported(user: User, verified: dict[str, int]) -> dict[str, int]:
+    """The words whose document the user may still view and still has them."""
+    words = dict(_current_words(user, set(verified.values())))
+    return {
+        word: doc_id
+        for word, doc_id in verified.items()
+        if word in words.get(doc_id, ())
+    }
 
 
 def _current_words(
     user: User,
-    doc_ids: set[int],
-    terms: set[str],
-) -> dict[int, set[str]]:
-    """Which of ``terms`` each root document the user may view contains now."""
+    doc_ids: Collection[int],
+) -> Iterator[tuple[int, set[str]]]:
+    """The words of each root document among ``doc_ids`` the user may view now."""
     documents = (
         annotate_effective_content(
             _viewable(user, doc_ids).filter(root_document__isnull=True),
@@ -387,11 +411,10 @@ def _current_words(
         .select_related("correspondent", "document_type")
         .prefetch_related("tags")
     )
-    return {
-        document.pk: terms
-        & autocomplete_words(document, document.get_effective_content() or "")
-        for document in documents.iterator(chunk_size=500)
-    }
+    # Small chunks: a caller stops at the first document that has its word
+    for document in documents.iterator(chunk_size=20):
+        content = document.get_effective_content() or ""
+        yield document.pk, autocomplete_words(document, content)
 
 
 @contextmanager
@@ -483,11 +506,15 @@ def _pages(
         continuation = {"cursor": cursor} | {name: _string(body, name) for name in echo}
 
 
-def _document_id(value: Any) -> int:
-    # type() rather than isinstance(): a JSON true is not a document ID
+def _positive_int(value: Any, name: str) -> int:
+    # type() rather than isinstance(): a JSON true is not a number here
     if type(value) is not int or not 0 < value < 2**63:
-        raise _DependencyFailure("invalid candidate ID")
+        raise _DependencyFailure(f"invalid {name}")
     return value
+
+
+def _document_id(value: Any) -> int:
+    return _positive_int(value, "candidate ID")
 
 
 def _hit_id(hit: Any) -> int:
@@ -502,7 +529,10 @@ def _string(payload: Any, name: str) -> str:
 
 
 def _suggestion(item: Any) -> tuple[str, str]:
-    return _string(item, "term"), _string(item, "termToken")
+    term, token = _string(item, "term"), _string(item, "termToken")
+    # The order relies on it, and only a permission-aware Search sends it
+    _positive_int(item.get("documentCount"), "documentCount")
+    return term, token
 
 
 def _post(

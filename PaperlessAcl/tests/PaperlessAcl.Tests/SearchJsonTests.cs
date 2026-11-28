@@ -8,7 +8,7 @@ namespace PaperlessAcl.Tests;
 public sealed class SearchJsonTests
 {
     private const string Candidates = """{"hits":[{"rootDocumentId":9223372036854775807,"candidateRank":51},{"rootDocumentId":42,"candidateRank":52,"score":-2.4}],"hasMore":true,"nextCursor":"opaque /+=","candidateCount":{"value":9223372036854775807,"relation":"AT_LEAST"}}""";
-    private const string Suggestions = """{"sessionToken":"session /+=","expiresAt":"2030-01-01T12:05:00Z","suggestions":[{"term":"invoice","termToken":"term /+="}],"hasMore":false,"nextCursor":null}""";
+    private const string Suggestions = """{"sessionToken":"session /+=","expiresAt":"2030-01-01T12:05:00Z","suggestions":[{"term":"invoice","termToken":"term /+=","documentCount":9223372036854775807}],"hasMore":false,"nextCursor":null}""";
     private const string Support = """{"rootDocumentIds":[9223372036854775807,42],"hasMore":false,"nextCursor":null}""";
     private const string Highlights = """{"hits":[{"rootDocumentId":9223372036854775807,"highlights":{"content":"","notes":"<em>invoice</em>"}},{"rootDocumentId":42,"highlights":{}}]}""";
 
@@ -65,12 +65,17 @@ public sealed class SearchJsonTests
     [Fact]
     public void SuggestionAndSupportRequests_PreserveTokensAndOmitAbsentFields()
     {
-        var first = JsonNode.Parse(SearchJson.Serialize(new SuggestTermsRequest("invo", 10)))!.AsObject();
-        Assert.Equal(2, first.Count);
+        var first = JsonNode.Parse(SearchJson.Serialize(new SuggestTermsRequest("invo", 10, SearchViewer.Unrestricted)))!.AsObject();
+        Assert.Equal(3, first.Count);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"unrestricted":true}"""), first["viewer"]));
         Assert.Equal("invo", first["prefix"]!.GetValue<string>());
         Assert.Equal(10, first["limit"]!.GetValue<int>());
-        var next = JsonNode.Parse(SearchJson.Serialize(new SuggestTermsRequest("invo", 10, "session /+=", "cursor \U00010400")))!.AsObject();
-        Assert.Equal(4, next.Count);
+        var next = JsonNode.Parse(SearchJson.Serialize(new SuggestTermsRequest("invo", 10, new(3, [7, long.MaxValue]),
+            "session /+=", "cursor \U00010400")))!.AsObject();
+        Assert.Equal(5, next.Count);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"userId":3,"groupIds":[7,9223372036854775807]}"""), next["viewer"]));
+        var ungrouped = JsonNode.Parse(SearchJson.Serialize(new SuggestTermsRequest("", 1, new(3, []))))!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"userId":3,"groupIds":[]}"""), ungrouped["viewer"]));
         Assert.Equal("session /+=", next["sessionToken"]!.GetValue<string>());
         Assert.Equal("cursor \U00010400", next["cursor"]!.GetValue<string>());
         var support = JsonNode.Parse(SearchJson.Serialize(new SuggestionSupportRequest("session", "term /+=", 1)))!.AsObject();
@@ -94,7 +99,7 @@ public sealed class SearchJsonTests
         var suggestions = SearchJson.ReadSuggestions(Suggestions);
         Assert.Equal("session /+=", suggestions.SessionToken);
         Assert.Equal(new DateTimeOffset(2030, 1, 1, 12, 5, 0, TimeSpan.Zero), suggestions.ExpiresAt);
-        Assert.Equal(new TermSuggestion("invoice", "term /+="), Assert.Single(suggestions.Suggestions));
+        Assert.Equal(new TermSuggestion("invoice", "term /+=", long.MaxValue), Assert.Single(suggestions.Suggestions));
         Assert.False(suggestions.HasMore);
         Assert.Null(suggestions.NextCursor);
         var support = SearchJson.ReadSupport(Support);
@@ -136,7 +141,7 @@ public sealed class SearchJsonTests
             (0, Candidates, "hits/0", "rootDocumentId candidateRank", "score"),
             (0, Candidates, "candidateCount", "value relation", ""),
             (1, Suggestions, "", "sessionToken expiresAt suggestions hasMore", ""),
-            (1, Suggestions, "suggestions/0", "term termToken", ""),
+            (1, Suggestions, "suggestions/0", "term termToken documentCount", ""),
             (2, Support, "", "rootDocumentIds hasMore", ""),
             (3, Highlights, "", "hits", ""),
             (3, Highlights, "hits/0", "rootDocumentId highlights", ""),
@@ -208,6 +213,10 @@ public sealed class SearchJsonTests
         var support = JsonNode.Parse(Support)!;
         support["rootDocumentIds"]![0] = JsonNode.Parse(number);
         Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSupport(support.ToJsonString()));
+
+        var suggestions = JsonNode.Parse(Suggestions)!;
+        suggestions["suggestions"]![0]!["documentCount"] = JsonNode.Parse(number);
+        Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSuggestions(suggestions.ToJsonString()));
 
         var highlights = JsonNode.Parse(Highlights)!;
         highlights["hits"]![0]!["rootDocumentId"] = JsonNode.Parse(number);

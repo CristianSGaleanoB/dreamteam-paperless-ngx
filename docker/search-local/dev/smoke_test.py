@@ -21,6 +21,7 @@ from seed_search_events import publish_upserts
 # isort: on
 
 import httpx
+from django.contrib.auth.models import Group
 from django.contrib.auth.models import Permission
 from django.contrib.auth.models import User
 from django.utils import timezone
@@ -146,10 +147,15 @@ def owners(document_ids: list[int]) -> set[str]:
     return set(documents.values_list("owner__username", flat=True))
 
 
-def grant_view(admin: httpx.Client, document_id: int, user_ids: list[int]) -> None:
+def grant_view(
+    admin: httpx.Client,
+    document_id: int,
+    users: list[int] | None = None,
+    groups: list[int] | None = None,
+) -> None:
     """Replaces who, besides the owner, may view the document."""
     permissions = {
-        "view": {"users": user_ids, "groups": []},
+        "view": {"users": users or [], "groups": groups or []},
         "change": {"users": [], "groups": []},
     }
     admin.patch(
@@ -227,7 +233,10 @@ def check_isolation(admin: httpx.Client, clients: dict, word: str, ids: dict) ->
 
 
 def exposure(client: httpx.Client, word: str, seed: int, other: int) -> dict:
-    """Which search paths reveal document ``other``, one that has ``word``."""
+    """Which search paths reveal document ``other``, one that has ``word``.
+
+    As a similarity seed the answer is the status code: 200 or 403.
+    """
     [title] = titles([other])
     return {
         "list": other in listed(client, text=word),
@@ -235,26 +244,47 @@ def exposure(client: httpx.Client, word: str, seed: int, other: int) -> dict:
         "global search": other in global_documents(client, word),
         "autocomplete": word in completions(client, word),
         "more_like_id": other in listed(client, more_like_id=seed),
-        "as more_like_id seed": document_list(client, more_like_id=other).is_success,
+        "as more_like_id seed": document_list(client, more_like_id=other).status_code,
         "bulk selection": title in selected(client, text=word),
         "bulk more_like_id": title in selected(client, more_like_id=seed),
     }
 
 
-def check_revocation(
+def check_sharing(
     admin: httpx.Client,
     alice: httpx.Client,
     word: str,
     ids: dict,
 ) -> None:
-    alice_id = User.objects.get(username="smoke-alice").pk
-    for label, viewers, visible in (
-        ("granting view shows the document", [alice_id], True),
-        ("revoking view removes the document", [], False),
+    """Sharing with a user or a group, then revoking, on every search path."""
+    alice_user = User.objects.get(username="smoke-alice")
+    group, _ = Group.objects.get_or_create(name="smoke-group")
+    alice_user.groups.add(group)
+    private = f"{word}bob"
+    # Search keeps the viewers of the last publication, so each case needs its
+    # own document: only publishing it can make its word reach alice.
+    for target, name, grant in (
+        ("user", "bob-today", {"users": [alice_user.pk]}),
+        ("group", "bob-old", {"groups": [group.pk]}),
     ):
-        grant_view(admin, ids["bob-today"], viewers)
-        revealed = exposure(alice, f"{word}bob", ids["alice-today"], ids["bob-today"])
-        check(f"{label} on every path", revealed, dict.fromkeys(revealed, visible))
+        grant_view(admin, ids[name], **grant)
+        publish_upserts(Document.objects.filter(pk=ids[name]))
+        wait_for(
+            f"a document shared with a {target} gets its word suggested to alice",
+            lambda: completions(alice, private),
+            [private],
+        )
+        for label, visible in (
+            (f"sharing with a {target} shows the document", True),
+            # Nothing is republished: Paperless applies the revocation itself
+            (f"revoking from the {target} removes the document", False),
+        ):
+            if not visible:
+                grant_view(admin, ids[name])
+            revealed = exposure(alice, private, ids["alice-today"], ids[name])
+            expected = dict.fromkeys(revealed, visible)
+            expected["as more_like_id seed"] = 200 if visible else 403
+            check(f"{label} on every path", revealed, expected)
 
 
 def search_phase() -> None:
@@ -303,7 +333,7 @@ def search_phase() -> None:
 
     check_isolation(admin, clients, word, ids)
     alice = clients["alice"]
-    check_revocation(admin, alice, word, ids)
+    check_sharing(admin, alice, word, ids)
     check(
         "relative date query 'created:today'",
         listed(alice, query=f"{word} created:today"),

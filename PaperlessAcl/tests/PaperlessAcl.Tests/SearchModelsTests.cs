@@ -45,7 +45,7 @@ public sealed class SearchModelsTests
     public void Requests_RejectOutOfRangeLimits(int limit)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new SearchCandidatesRequest(SearchMode.Text, limit, ""));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SuggestTermsRequest("", limit));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SuggestTermsRequest("", limit, SearchViewer.Unrestricted));
         Assert.Throws<ArgumentOutOfRangeException>(() => new SuggestionSupportRequest("s", "t", limit));
     }
 
@@ -54,36 +54,59 @@ public sealed class SearchModelsTests
     {
         var text = string.Concat(Enumerable.Repeat("\U00010400", 4096));
         Assert.Equal(text, new SearchCandidatesRequest(SearchMode.Text, 1, text, cursor: text).QueryText);
-        Assert.Equal(text, new SuggestTermsRequest(text, 1).Prefix);
+        Assert.Equal(text, new SuggestTermsRequest(text, 1, SearchViewer.Unrestricted).Prefix);
         Assert.Throws<ArgumentException>(() => new SearchCandidatesRequest(SearchMode.Text, 1, text + "x"));
         Assert.Throws<ArgumentException>(() => new SearchCandidatesRequest(SearchMode.Text, 1, "", cursor: text + "x"));
         Assert.Throws<ArgumentException>(() => new GetHighlightsRequest(SearchMode.Text, text + "x", [42]));
-        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest(text + "x", 1));
+        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest(text + "x", 1, SearchViewer.Unrestricted));
         Assert.Equal(" ", new SuggestionSupportRequest(" ", " ", 1).TermToken);
     }
 
     [Fact]
     public void Suggestions_RequireBothContinuationTokensAndPreserveOpaqueValues()
     {
-        var first = new SuggestTermsRequest("", 10);
+        var viewer = SearchViewer.Unrestricted;
+        var first = new SuggestTermsRequest("", 10, viewer);
+        Assert.Same(viewer, first.Viewer);
         Assert.Null(first.SessionToken);
         Assert.Null(first.Cursor);
-        var next = new SuggestTermsRequest("invo", 10, "session/+==", "cursor ?=");
+        var next = new SuggestTermsRequest("invo", 10, viewer, "session/+==", "cursor ?=");
         Assert.Equal("session/+==", next.SessionToken);
         Assert.Equal("cursor ?=", next.Cursor);
-        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest("invo", 10, "session"));
-        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest("invo", 10, cursor: "cursor"));
-        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest("invo", 10, "", "cursor"));
-        Assert.Throws<ArgumentNullException>(() => new SuggestTermsRequest(null!, 10));
+        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest("invo", 10, viewer, "session"));
+        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest("invo", 10, viewer, cursor: "cursor"));
+        Assert.Throws<ArgumentException>(() => new SuggestTermsRequest("invo", 10, viewer, "", "cursor"));
+        Assert.Throws<ArgumentNullException>(() => new SuggestTermsRequest(null!, 10, viewer));
         var expires = DateTimeOffset.Parse("2030-01-01T12:05:00Z");
         var response = new SuggestTermsResponse("session/+==", expires,
-            [new("invoice", "term /+=")], true, "next /+=");
+            [new("invoice", "term /+=", 3)], true, "next /+=");
         Assert.Equal(expires, response.ExpiresAt);
         Assert.Equal(next.SessionToken, response.SessionToken);
         Assert.Equal("invoice", response.Suggestions[0].Term);
         Assert.Equal("term /+=", response.Suggestions[0].TermToken);
+        Assert.Equal(3, response.Suggestions[0].DocumentCount);
+        Assert.Throws<ArgumentNullException>(() => new SuggestTermsRequest("invo", 10, null!));
         Assert.True(response.HasMore);
         Assert.Equal("next /+=", response.NextCursor);
+    }
+
+    [Fact]
+    public void Viewer_IsUnrestrictedOrOnePositiveUserWithBoundedPositiveGroups()
+    {
+        Assert.Null(SearchViewer.Unrestricted.UserId);
+        Assert.Empty(SearchViewer.Unrestricted.GroupIds);
+        var groups = new long[] { 7, long.MaxValue };
+        var viewer = new SearchViewer(long.MaxValue, groups);
+        groups[0] = -1;
+        Assert.Equal(long.MaxValue, viewer.UserId);
+        Assert.Equal(new long[] { 7, long.MaxValue }, viewer.GroupIds);
+        Assert.Empty(new SearchViewer(1, []).GroupIds);
+        var many = Enumerable.Range(1, 1001).Select(id => (long)id).ToArray();
+        Assert.Equal(1000, new SearchViewer(1, many[..1000]).GroupIds.Count);
+        Assert.Throws<ArgumentException>(() => new SearchViewer(1, many));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SearchViewer(0, []));
+        Assert.Throws<ArgumentException>(() => new SearchViewer(1, [0]));
+        Assert.Throws<ArgumentNullException>(() => new SearchViewer(1, null!));
     }
 
     [Fact]

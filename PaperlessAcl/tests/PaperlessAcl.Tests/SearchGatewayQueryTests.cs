@@ -13,7 +13,7 @@ public sealed partial class SearchGatewayTests
   private static (string Request, string Response) Sample(string path) => path switch
   {
 	HighlightsPath => ("""{"mode":"TEXT","queryText":"invoice","rootDocumentIds":[42,73]}""", """{"hits":[]}"""),
-	SuggestionsPath => ("""{"prefix":"invo","limit":10}""",
+	SuggestionsPath => ("""{"prefix":"invo","limit":10,"viewer":{"unrestricted":true}}""",
 		"""{"sessionToken":"s","expiresAt":"2030-01-01T12:05:00+00:00","suggestions":[],"hasMore":false,"nextCursor":null}"""),
 	SupportPath => ("""{"sessionToken":"s","termToken":"t","limit":100}""",
 		"""{"rootDocumentIds":[],"hasMore":false,"nextCursor":null}"""),
@@ -27,9 +27,11 @@ public sealed partial class SearchGatewayTests
   [InlineData(HighlightsPath, """{"mode":"TITLE","queryText":"","rootDocumentIds":[1]}""", """{"hits":[]}""")]
   [InlineData(HighlightsPath, """{"mode":"ADVANCED","queryText":"tag:finance","rootDocumentIds":[1]}""",
 	  """{"hits":[{"rootDocumentId":1,"highlights":{"notes":""}}]}""")]
-  [InlineData(SuggestionsPath, """{"prefix":"invo","limit":10}""",
-	  """{"sessionToken":"s","expiresAt":"2030-01-01T12:05:00+00:00","suggestions":[{"term":"invoice","termToken":"t1"},{"term":"invoices","termToken":"t2"}],"hasMore":true,"nextCursor":"c1"}""")]
-  [InlineData(SuggestionsPath, """{"prefix":"","limit":1000,"sessionToken":"s","cursor":"c1"}""",
+  [InlineData(SuggestionsPath, """{"prefix":"invo","limit":10,"viewer":{"userId":9223372036854775807,"groupIds":[7,9223372036854775807]}}""",
+	  """{"sessionToken":"s","expiresAt":"2030-01-01T12:05:00+00:00","suggestions":[{"term":"invoice","termToken":"t1","documentCount":9223372036854775807},{"term":"invoices","termToken":"t2","documentCount":1}],"hasMore":true,"nextCursor":"c1"}""")]
+  [InlineData(SuggestionsPath, """{"prefix":"invo","limit":10,"viewer":{"userId":3,"groupIds":[]}}""",
+	  """{"sessionToken":"s","expiresAt":"2030-01-01T12:05:00+00:00","suggestions":[],"hasMore":false,"nextCursor":null}""")]
+  [InlineData(SuggestionsPath, """{"prefix":"","limit":1000,"viewer":{"unrestricted":true},"sessionToken":"s","cursor":"c1"}""",
 	  """{"sessionToken":"s","expiresAt":"2030-01-01T12:05:00.1234567+02:00","suggestions":[],"hasMore":false,"nextCursor":null}""")]
   [InlineData(SupportPath, """{"sessionToken":"s","termToken":"t","limit":2}""",
 	  """{"rootDocumentIds":[42,9223372036854775807],"hasMore":true,"nextCursor":"c1"}""")]
@@ -97,16 +99,17 @@ public sealed partial class SearchGatewayTests
   [InlineData(HighlightsPath, """{"mode":"TEXT","queryText":"a","rootDocumentIds":["1"]}""", "INVALID_QUERY")]
   [InlineData(HighlightsPath, """{"mode":"TEXT","queryText":"a","rootDocumentIds":[1],"limit":1}""", "INVALID_QUERY")]
   [InlineData(SuggestionsPath, "[]", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"limit":1}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":7,"limit":1}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a"}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":0}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1001}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"cursor":"c"}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"sessionToken":"s"}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"sessionToken":"","cursor":"c"}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"sessionToken":null,"cursor":null}""", "INVALID_QUERY")]
-  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"mode":"TEXT"}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"limit":1,"viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":7,"limit":1,"viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":0,"viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1001,"viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"cursor":"c","viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"sessionToken":"s","viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"sessionToken":"","cursor":"c","viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"sessionToken":null,"cursor":null,"viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
+  [InlineData(SuggestionsPath, """{"prefix":"a","limit":1,"mode":"TEXT","viewer":{"unrestricted":true}}""", "INVALID_QUERY")]
   [InlineData(SupportPath, "", "INVALID_QUERY")]
   [InlineData(SupportPath, """{"termToken":"t","limit":1}""", "INVALID_QUERY")]
   [InlineData(SupportPath, """{"sessionToken":"s","limit":1}""", "INVALID_QUERY")]
@@ -121,6 +124,51 @@ public sealed partial class SearchGatewayTests
 	using var result = await gateway.Post(request, path: path);
 	await AssertError(result, HttpStatusCode.BadRequest, code, retryable: false);
 	Assert.Empty(gateway.Search.Requests);
+  }
+
+  [Theory]
+  [InlineData("null")]
+  [InlineData("[]")]
+  [InlineData("{}")]
+  [InlineData("""{"unrestricted":false}""")]
+  [InlineData("""{"unrestricted":"true"}""")]
+  [InlineData("""{"unrestricted":null}""")]
+  [InlineData("""{"unrestricted":true,"userId":1,"groupIds":[]}""")]
+  [InlineData("""{"unrestricted":true,"groupIds":[]}""")]
+  [InlineData("""{"unrestricted":false,"userId":1,"groupIds":[]}""")]
+  [InlineData("""{"unrestricted":true,"unrestricted":true}""")]
+  [InlineData("""{"userId":1}""")]
+  [InlineData("""{"groupIds":[]}""")]
+  [InlineData("""{"userId":0,"groupIds":[]}""")]
+  [InlineData("""{"userId":-1,"groupIds":[]}""")]
+  [InlineData("""{"userId":1.5,"groupIds":[]}""")]
+  [InlineData("""{"userId":"1","groupIds":[]}""")]
+  [InlineData("""{"userId":null,"groupIds":[]}""")]
+  [InlineData("""{"userId":9223372036854775808,"groupIds":[]}""")]
+  [InlineData("""{"userId":1,"groupIds":null}""")]
+  [InlineData("""{"userId":1,"groupIds":[0]}""")]
+  [InlineData("""{"userId":1,"groupIds":["2"]}""")]
+  [InlineData("""{"userId":1,"userId":2,"groupIds":[]}""")]
+  [InlineData("""{"userId":1,"groupIds":[],"superuser":true}""")]
+  public async Task Invalid_viewers_are_rejected_before_search(string viewer)
+  {
+	await using var gateway = await Gateway.Start(_ => Json(HttpStatusCode.OK, Sample(SuggestionsPath).Response));
+	using var result = await gateway.Post($$"""{"prefix":"a","limit":1,"viewer":{{viewer}}}""", path: SuggestionsPath);
+	await AssertError(result, HttpStatusCode.BadRequest, "INVALID_QUERY", retryable: false);
+	Assert.Empty(gateway.Search.Requests);
+  }
+
+  [Theory]
+  [InlineData(1000, HttpStatusCode.OK)]
+  [InlineData(1001, HttpStatusCode.BadRequest)]
+  public async Task Viewers_accept_at_most_one_thousand_groups(int count, HttpStatusCode status)
+  {
+	await using var gateway = await Gateway.Start(_ => Json(HttpStatusCode.OK, Sample(SuggestionsPath).Response));
+	var ids = string.Join(',', Enumerable.Range(1, count));
+	using var result = await gateway.Post(
+		$$$"""{"prefix":"a","limit":1,"viewer":{"userId":1,"groupIds":[{{{ids}}}]}}""", path: SuggestionsPath);
+	Assert.Equal(status, result.StatusCode);
+	Assert.Equal(status == HttpStatusCode.OK ? 1 : 0, gateway.Search.Requests.Count);
   }
 
   [Theory]
@@ -148,7 +196,7 @@ public sealed partial class SearchGatewayTests
 	var overlong = path switch
 	{
 	  HighlightsPath => $$"""{"mode":"TEXT","queryText":"{{longText}}","rootDocumentIds":[1]}""",
-	  SuggestionsPath => $$"""{"prefix":"{{longText}}","limit":1}""",
+	  SuggestionsPath => $$$"""{"prefix":"{{{longText}}}","limit":1,"viewer":{"unrestricted":true}}""",
 	  _ => $$"""{"sessionToken":"s","termToken":"{{longText}}","limit":1}"""
 	};
 

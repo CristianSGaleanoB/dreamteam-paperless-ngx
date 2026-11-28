@@ -10,7 +10,7 @@ public sealed class SearchAclStubTests
         ISearchAclAdapter adapter = new SearchAclAdapterStub();
         var correlationId = Guid.NewGuid();
         AssertNotImplemented(await adapter.SearchCandidatesAsync(new(SearchMode.Text, 25, "invoice"), correlationId));
-        AssertNotImplemented(await adapter.SuggestTermsAsync(new("invo", 10), correlationId));
+        AssertNotImplemented(await adapter.SuggestTermsAsync(new("invo", 10, SearchViewer.Unrestricted), correlationId));
         AssertNotImplemented(await adapter.GetSuggestionSupportAsync(new("session", "term", 10), correlationId));
         AssertNotImplemented(await adapter.GetHighlightsAsync(new(SearchMode.Text, "invoice", [42]), correlationId));
     }
@@ -24,7 +24,7 @@ public sealed class SearchAclStubTests
         var token = source.Token;
         var correlationId = Guid.NewGuid();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.SearchCandidatesAsync(new(SearchMode.Text, 25, ""), correlationId, token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.SuggestTermsAsync(new("", 10), correlationId, token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.SuggestTermsAsync(new("", 10, SearchViewer.Unrestricted), correlationId, token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.GetSuggestionSupportAsync(new("s", "t", 10), correlationId, token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.GetHighlightsAsync(new(SearchMode.Text, "", [42]), correlationId, token));
     }

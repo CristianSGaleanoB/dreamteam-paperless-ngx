@@ -17,6 +17,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from django.contrib.auth.models import Group
 from django.contrib.auth.models import Permission
 from guardian.shortcuts import assign_perm
 from guardian.shortcuts import remove_perm
@@ -60,6 +61,8 @@ class FakeAcl:
         self.pages: list[list[int]] = [[]]
         self.highlights: dict[int, dict[str, str]] = {}
         self.suggestions: list[list[str]] = [[]]
+        # Terms Search only proposes to these user IDs; any other one to anyone
+        self.term_readers: dict[str, set[int]] = {}
         self.support: dict[str, list[list[int]]] = {}
         self.override: httpx.Response | Exception | None = None
         self.overrides: dict[str, httpx.Response | Exception] = {}
@@ -106,13 +109,22 @@ class FakeAcl:
             return httpx.Response(200, json={"hits": hits})
         if operation == "suggestions":
             words, cursor = self._page(self.suggestions, body)
+            viewer = body["viewer"]
+            words = [
+                word
+                for word in words
+                if viewer.get("unrestricted")
+                or word not in self.term_readers
+                or viewer["userId"] in self.term_readers[word]
+            ]
             return httpx.Response(
                 200,
                 json={
                     "sessionToken": "session",
                     "expiresAt": "2030-01-01T00:00:00Z",
                     "suggestions": [
-                        {"term": word, "termToken": f"token-{word}"} for word in words
+                        suggestion(word, len(words) - index)
+                        for index, word in enumerate(words)
                     ],
                     "hasMore": cursor is not None,
                     "nextCursor": cursor,
@@ -150,6 +162,27 @@ def page_response(ids: list[int], next_cursor: str | None) -> httpx.Response:
             "nextCursor": next_cursor,
             # Deliberately wrong: it must never become a public count.
             "candidateCount": {"value": 999, "relation": "EXACT"},
+        },
+    )
+
+
+def suggestion(word: str, document_count: object = 1) -> dict:
+    return {
+        "term": word,
+        "termToken": f"token-{word}",
+        "documentCount": document_count,
+    }
+
+
+def suggestion_page(*suggestions: dict) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "sessionToken": "session",
+            "expiresAt": "2030-01-01T00:00:00Z",
+            "suggestions": list(suggestions),
+            "hasMore": False,
+            "nextCursor": None,
         },
     )
 
@@ -1143,6 +1176,14 @@ def suggest(client: APIClient, term: str = "inv", **params):
     return client.get("/api/search/autocomplete/", {"term": term, **params})
 
 
+def verified_terms(acl: FakeAcl) -> list[str]:
+    """The terms whose supporting documents were asked for, in order."""
+    return [
+        body["termToken"].removeprefix("token-")
+        for body in acl.sent("suggestions/supporting-documents")
+    ]
+
+
 class TestAutocomplete:
     @pytest.fixture
     def no_local_terms(self, mocker: MockerFixture):
@@ -1151,6 +1192,38 @@ class TestAutocomplete:
             "autocomplete",
             side_effect=AssertionError("fell back to Tantivy"),
         )
+
+    @pytest.mark.parametrize("group_count", [0, 2])
+    def test_the_current_viewer_is_sent(
+        self,
+        acl: FakeAcl,
+        group_count: int,
+    ) -> None:
+        user = make_user(username="reader")
+        groups = [Group.objects.create(name=f"g{i}") for i in range(group_count)]
+        Group.objects.create(name="not-a-member")
+        user.groups.set(groups)
+
+        suggest(client_for(user), limit=3)
+
+        [request] = acl.sent("suggestions")
+        request["viewer"]["groupIds"].sort()
+        assert request == {
+            "prefix": "inv",
+            "limit": 3,
+            "viewer": {"userId": user.pk, "groupIds": [g.pk for g in groups]},
+        }
+
+    def test_a_superuser_is_an_unrestricted_viewer(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        suggest(admin_client, limit=5000)
+
+        assert acl.sent("suggestions") == [
+            {"prefix": "inv", "limit": 1000, "viewer": {"unrestricted": True}},
+        ]
 
     def test_only_current_terms_of_viewable_documents_are_disclosed(
         self,
@@ -1180,23 +1253,116 @@ class TestAutocomplete:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data == ["invoice"]
+        first = {
+            "prefix": "inv",
+            "limit": 10,
+            "viewer": {"userId": user.pk, "groupIds": []},
+        }
         assert acl.sent("suggestions") == [
-            {"prefix": "inv", "limit": 1000},
-            {
-                "prefix": "inv",
-                "limit": 1000,
-                "cursor": "page-1",
-                "sessionToken": "session",
-            },
+            first,
+            first | {"cursor": "page-1", "sessionToken": "session"},
         ]
         # A term that does not start with the prefix is not even verified
-        assert "token-unrelated" not in [
-            body["termToken"] for body in acl.sent("suggestions/supporting-documents")
-        ]
+        assert "unrelated" not in verified_terms(acl)
 
-    def test_order_frequency_and_limit_match_the_local_index(
+    def test_keeps_the_service_order_and_verifies_no_more_than_the_limit(
         self,
         acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        words = ["invoice", "inventory", "invitation", "invest"]
+        document = DocumentFactory.create(content=" ".join(words))
+        acl.suggestions = [words[:3], words[3:]]
+        acl.support = {word: [[document.pk]] for word in words}
+
+        response = suggest(admin_client, limit=2)
+
+        assert response.data == ["invoice", "inventory"]
+        assert verified_terms(acl) == ["invoice", "inventory"]
+        assert len(acl.sent("suggestions")) == 1
+
+    def test_a_rejected_term_is_replaced_by_the_next_one(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        document = DocumentFactory.create(content="invoice inventory invitation")
+        acl.suggestions = [["invstale", "invoice"], ["inventory", "invitation"]]
+        acl.support = {
+            word: [[document.pk]] for words in acl.suggestions for word in words
+        }
+
+        response = suggest(admin_client, limit=2)
+
+        assert response.data == ["invoice", "inventory"]
+        assert verified_terms(acl) == ["invstale", "invoice", "inventory"]
+
+    def test_one_current_supporting_document_is_enough(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        documents = DocumentFactory.create_batch(2, content="invoice")
+        acl.suggestions = [["invoice"]]
+        acl.support = {"invoice": [[d.pk] for d in documents]}
+
+        assert suggest(admin_client).data == ["invoice"]
+        assert verified_terms(acl) == ["invoice"]
+
+    def test_calls_do_not_depend_on_terms_the_user_cannot_see(
+        self,
+        acl: FakeAcl,
+    ) -> None:
+        user = make_user(username="reader")
+        other = make_user(username="other")
+        mine = DocumentFactory.create(owner=user, content="invoice")
+        theirs = DocumentFactory.create(owner=other, content="secret")
+
+        def calls_with(hidden: int) -> list[str]:
+            secrets = [f"invsecret{i}" for i in range(hidden)]
+            acl.suggestions = [[*secrets, "invoice"]]
+            acl.term_readers = {word: {other.pk} for word in secrets}
+            acl.support = {word: [[theirs.pk]] for word in secrets}
+            acl.support["invoice"] = [[mine.pk]]
+            acl.calls.clear()
+            assert suggest(client_for(user)).data == ["invoice"]
+            return [operation for operation, _ in acl.calls]
+
+        assert (
+            calls_with(0)
+            == calls_with(50)
+            == ["suggestions", "suggestions/supporting-documents"]
+        )
+
+    @pytest.mark.parametrize("change", ["revoked", "rewritten", "deleted"])
+    def test_a_stale_projection_discloses_nothing(
+        self,
+        acl: FakeAcl,
+        change: str,
+    ) -> None:
+        user = make_user(username="reader")
+        other = make_user(username="other")
+        document = DocumentFactory.create(owner=other, content="invstale")
+        assign_perm("view_document", user, document)
+        # Search still proposes the term, as before the change was republished
+        acl.suggestions = [["invstale"]]
+        acl.support = {"invstale": [[document.pk]]}
+        client = client_for(user)
+        assert suggest(client).data == ["invstale"]
+
+        if change == "revoked":
+            remove_perm("view_document", user, document)
+        elif change == "rewritten":
+            Document.objects.filter(pk=document.pk).update(content="new text")
+        else:
+            document.delete()
+
+        assert suggest(client).data == []
+
+    def test_every_word_the_local_index_completes_can_be_verified(
+        self,
+        acl: FakeAcl,
+        acl_settings: SearchAclSettings,
         settings: Settings,
         admin_client: APIClient,
     ) -> None:
@@ -1216,18 +1382,16 @@ class TestAutocomplete:
         documents[2].tags.add(TagFactory.create(name="involved"))
         for document in documents:
             get_backend().add_or_update(document)
-        words = ["inventory", "invest", "invitation", "invoice", "invoices", "involved"]
-        acl.suggestions = [words]
-        acl.support = {word: [[d.pk for d in documents]] for word in words}
-
-        delegated = suggest(admin_client).data
-        limited = suggest(admin_client, limit=2).data
         settings.SEARCH_ACL = None
         local = suggest(admin_client).data
+        settings.SEARCH_ACL = acl_settings
+        acl.suggestions = [local]
+        acl.support = {word: [[d.pk for d in documents]] for word in local}
 
+        delegated = suggest(admin_client).data
+
+        assert len(local) == 6
         assert delegated == local
-        assert delegated[:2] == ["invoice", "inventory"]
-        assert limited == ["invoice", "inventory"]
 
     @pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
     def test_empty_prefix_calls_nothing(
@@ -1243,6 +1407,8 @@ class TestAutocomplete:
         [
             ("suggestions", error_response(503, "SERVICE_UNAVAILABLE")),
             ("suggestions", httpx.Response(200, json={"suggestions": []})),
+            ("suggestions", suggestion_page(suggestion("invoice", 0))),
+            ("suggestions", suggestion_page(suggestion("invoice", None))),
             ("suggestions/supporting-documents", error_response(410, "CURSOR_EXPIRED")),
             ("suggestions/supporting-documents", httpx.ReadTimeout("slow")),
             (
@@ -1257,7 +1423,15 @@ class TestAutocomplete:
                 ),
             ),
         ],
-        ids=["unavailable", "invalid-page", "expired", "timeout", "invalid-id"],
+        ids=[
+            "unavailable",
+            "invalid-page",
+            "zero-count",
+            "no-count",
+            "expired",
+            "timeout",
+            "invalid-id",
+        ],
     )
     def test_failure_is_a_503_never_a_partial_answer(
         self,
@@ -1277,21 +1451,25 @@ class TestAutocomplete:
         assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         assert set(response.data) == {"detail"}
 
-    def test_too_many_supporting_documents_is_a_503(
+    def test_a_later_failure_discards_the_verified_terms(
         self,
         acl: FakeAcl,
-        acl_settings: SearchAclSettings,
-        settings: Settings,
         admin_client: APIClient,
     ) -> None:
-        settings.SEARCH_ACL = replace(acl_settings, maximum_candidates=1)
-        documents = DocumentFactory.create_batch(2, content="invoice")
-        acl.suggestions = [["invoice"]]
-        acl.support = {"invoice": [[d.pk for d in documents]]}
+        document = DocumentFactory.create(content="invoice inventory")
+        acl.suggestions = [["invoice", "inventory"]]
+        acl.support = {word: [[document.pk]] for word in acl.suggestions[0]}
+
+        def fail(operation: str, body: dict) -> None:
+            if body.get("termToken") == "token-inventory":
+                raise httpx.ReadTimeout("slow")
+
+        acl.on_request = fail
 
         response = suggest(admin_client)
 
         assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert set(response.data) == {"detail"}
 
     def test_a_rejected_prefix_is_a_400(
         self,
@@ -1318,7 +1496,7 @@ class TestAccessChangesDuringATraversal:
     def shared(self) -> SimpleNamespace:
         user = make_user(username="reader")
         other = make_user(username="other")
-        kept = DocumentFactory.create(owner=user, content="invoice")
+        kept = DocumentFactory.create(owner=user, content="invoice invkept")
         lost = DocumentFactory.create(owner=other, content="invoice invlost")
         assign_perm("view_document", user, lost)
         assign_perm("change_document", user, lost)
@@ -1378,28 +1556,32 @@ class TestAccessChangesDuringATraversal:
         assert listed_ids(response) == [shared.kept.pk]
         assert "invlost" not in str(response.data["results"])
 
+    # With 2 the limit is reached before the change, with 10 it never is
+    @pytest.mark.parametrize("limit", [2, 10])
     def test_autocomplete_does_not_disclose_its_terms(
         self,
         acl: FakeAcl,
         shared: SimpleNamespace,
         change,
+        limit: int,
     ) -> None:
-        acl.suggestions = [["invlost", "invoice"]]
+        acl.suggestions = [["invlost", "invoice", "invkept"]]
         acl.support = {
             "invlost": [[shared.lost.pk]],
-            "invoice": [[shared.lost.pk], [shared.kept.pk]],
+            "invoice": [[shared.kept.pk]],
+            "invkept": [[shared.kept.pk]],
         }
-        # After the term it alone supports was already traversed
-        self.when(
-            acl,
-            "suggestions/supporting-documents",
-            "page-1",
-            lambda: change(shared.lost, shared.user),
-        )
 
-        response = suggest(client_for(shared.user))
+        # After the term it alone supports was already verified
+        def hook(operation: str, body: dict) -> None:
+            if body.get("termToken") == "token-invoice":
+                change(shared.lost, shared.user)
 
-        assert response.data == ["invoice"]
+        acl.on_request = hook
+
+        response = suggest(client_for(shared.user), limit=limit)
+
+        assert response.data == ["invoice", "invkept"]
 
 
 class TestLegacyBehaviourIsKept:

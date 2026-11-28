@@ -71,30 +71,63 @@ public sealed record CandidateCount(long Value, CandidateCountRelation Relation)
 public sealed record SearchCandidatesResponse(
     IReadOnlyList<CandidateHit> Hits, bool HasMore, string? NextCursor, CandidateCount? CandidateCount = null);
 
+/// <summary>
+/// Whose documents suggestions are computed over: unrestricted, or one Paperless user with its groups.
+/// Paperless asserts it; the ACL neither derives nor verifies it.
+/// </summary>
+public sealed record SearchViewer
+{
+    public static SearchViewer Unrestricted { get; } = new();
+
+    /// <summary>Null only for <see cref="Unrestricted"/>.</summary>
+    public long? UserId { get; }
+    public IReadOnlyList<long> GroupIds { get; } = [];
+
+    private SearchViewer() { }
+
+    public SearchViewer(long userId, IReadOnlyList<long> groupIds)
+    {
+        if (userId <= 0) throw new ArgumentOutOfRangeException(nameof(userId));
+        ArgumentNullException.ThrowIfNull(groupIds);
+        var ids = groupIds.ToArray();
+        if (ids.Length > 1000 || ids.Any(id => id <= 0))
+            throw new ArgumentException("Supply at most 1000 positive group IDs.", nameof(groupIds));
+        UserId = userId;
+        GroupIds = Array.AsReadOnly(ids);
+    }
+}
+
 public sealed record SuggestTermsRequest
 {
     public string Prefix { get; }
     public int Limit { get; }
+    public SearchViewer Viewer { get; }
     public string? SessionToken { get; }
     public string? Cursor { get; }
 
-    public SuggestTermsRequest(string prefix, int limit, string? sessionToken = null, string? cursor = null)
+    public SuggestTermsRequest(string prefix, int limit, SearchViewer viewer,
+        string? sessionToken = null, string? cursor = null)
     {
         SearchRequestValidation.Text(prefix, nameof(prefix));
         SearchRequestValidation.Limit(limit);
+        ArgumentNullException.ThrowIfNull(viewer);
         SearchRequestValidation.OptionalToken(sessionToken, nameof(sessionToken));
         SearchRequestValidation.OptionalToken(cursor, nameof(cursor));
         if ((sessionToken is null) != (cursor is null))
             throw new ArgumentException("Continuation requires both sessionToken and cursor.");
         Prefix = prefix;
         Limit = limit;
+        Viewer = viewer;
         SessionToken = sessionToken;
         Cursor = cursor;
     }
 }
 
-/// <summary>Terms require current Paperless visibility AND term freshness checks before disclosure.</summary>
-public sealed record TermSuggestion(string Term, string TermToken);
+/// <summary>
+/// DocumentCount counts the viewer's documents as Search last indexed them. Terms still require
+/// current Paperless visibility AND term freshness checks before disclosure.
+/// </summary>
+public sealed record TermSuggestion(string Term, string TermToken, long DocumentCount);
 public sealed record SuggestTermsResponse(
     string SessionToken, DateTimeOffset ExpiresAt, IReadOnlyList<TermSuggestion> Suggestions,
     bool HasMore, string? NextCursor);
