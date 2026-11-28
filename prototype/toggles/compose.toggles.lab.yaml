@@ -1,0 +1,13 @@
+# Extend the existing network-free laboratory tool; never include operational Compose.
+services:
+  lab-harness:
+    command: [/lab/toggles/settings_cycle.py]
+    environment:
+      LAB8_SOURCE: /source
+    volumes:
+      - type: bind
+        source: ../src
+        target: /source
+        read_only: true
+        bind:
+          create_host_path: false

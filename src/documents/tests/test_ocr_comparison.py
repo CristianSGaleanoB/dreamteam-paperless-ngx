@@ -5,9 +5,9 @@ import pytest
 from django.db import transaction
 
 from documents.ocr_delivery import DeliveryConflict
-from documents.ocr_g5_connector import G5DjangoConnector
-from documents.tests.test_ocr_g5_connector import candidate
-from documents.tests.test_ocr_g5_connector import lane
+from documents.ocr_event_connector import OcrDeliveryCoordinator
+from documents.tests.test_ocr_event_connector import candidate
+from documents.tests.test_ocr_event_connector import lane
 
 __all__ = ["lane"]
 
@@ -25,7 +25,12 @@ def ready(lane):
         "classification": "semantic",
     }
     client.call.return_value = report
-    connector = G5DjangoConnector(store, client, enabled=True, comparison_enabled=True)
+    connector = OcrDeliveryCoordinator(
+        store,
+        client,
+        enabled=True,
+        comparison_enabled=True,
+    )
     return store, attempt, client, connector, reference, report
 
 
@@ -38,7 +43,12 @@ def test_comparison_is_default_off_even_when_receipt_connector_is_enabled(lane):
 
 def test_comparison_requires_a_committed_receipt_and_leaves_send_budget_unchanged(lane):
     store, attempt, client, _ = lane
-    connector = G5DjangoConnector(store, client, enabled=True, comparison_enabled=True)
+    connector = OcrDeliveryCoordinator(
+        store,
+        client,
+        enabled=True,
+        comparison_enabled=True,
+    )
     with pytest.raises(DeliveryConflict, match="COMPARISON_RECEIPT_REQUIRED"):
         connector.compare(attempt.pk, {})
     assert store.get(attempt.pk).send_count == 0
@@ -59,7 +69,12 @@ def test_reference_is_committed_before_http_and_report_is_reused_after_restart(l
 
     client.call.side_effect = called
     assert connector.compare(attempt.pk, reference) == report
-    restarted = G5DjangoConnector(store, Mock(), enabled=True, comparison_enabled=True)
+    restarted = OcrDeliveryCoordinator(
+        store,
+        Mock(),
+        enabled=True,
+        comparison_enabled=True,
+    )
     assert restarted.compare(attempt.pk, reference) == report
     restarted.client.call.assert_not_called()
     assert store.get(attempt.pk).send_count == 0

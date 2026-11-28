@@ -1,7 +1,7 @@
 """G-A Python parity with the canonical OCR contract catalog.
 
 Every case comes from the shared vectors in
-``specs/ocr-migration-design/contracts/vectors``; expected results are the vectors' own
+``contracts/ocr/vectors``; expected results are the vectors' own
 ``valid``/``canonical``/``digest`` fields, which the .NET validators also satisfy.
 """
 
@@ -24,13 +24,13 @@ from paperless.tests.ocr_contracts.reference import parse
 from paperless.tests.ocr_contracts.reference import to_json
 
 REPOSITORY = Path(__file__).resolve().parents[4]
-CATALOG = REPOSITORY / "specs" / "ocr-migration-design" / "contracts"
+CATALOG = REPOSITORY / "contracts" / "ocr"
 VALIDATORS = REPOSITORY / "PaperlessAcl" / "src" / "PaperlessAcl.Contracts"
 VECTORS = CATALOG / "vectors"
 
 # SHA-256 of ocr-service/contracts/manifest.sha256 (CanonicalCatalog.PinnedManifestSha256).
 SERVICE_PINNED_MANIFEST_SHA256 = (
-    "93a015ef6d17fcf417925f5eb829edbf92bac71437fdbf9d40a361ed6ababeee"
+    "374a2048e143ed6e6aaf6a2c80d37706739eb425e973fe238f9992844f0bf8d2"
 )
 
 
@@ -85,7 +85,7 @@ def test_source_revision_matches_the_service_pin() -> None:
         for name, path in sorted(entries, key=lambda entry: entry[0].encode())
     )
 
-    assert len(entries) == 15
+    assert len(entries) == 33
     assert (
         hashlib.sha256(manifest.encode()).hexdigest() == SERVICE_PINNED_MANIFEST_SHA256
     )

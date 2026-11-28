@@ -195,4 +195,70 @@ describe('ConfigComponent', () => {
       'remote_ocr_mode',
     ])
   })
+  it('reuses the operation identity for an unchanged uncertain save', () => {
+    component.initialConfig = {
+      remote_ocr_service_status: { enabled: true, revision: 4 },
+    } as any
+    component.configForm.patchValue({
+      remote_ocr_engine: 'azureai',
+      remote_ocr_api_key: 'synthetic-key',
+    })
+    const save = jest
+      .spyOn(configService, 'saveConfig')
+      .mockReturnValue(throwError(() => ({ error: {} })))
+    component.saveConfig()
+    component.saveConfig()
+    expect(save.mock.calls[0][0].remote_ocr_configuration_operation).toEqual(
+      save.mock.calls[1][0].remote_ocr_configuration_operation
+    )
+    expect(save.mock.calls[0][0].remote_ocr_configuration_revision).toEqual(4)
+    expect(component.configForm.value).not.toHaveProperty(
+      'remote_ocr_configuration_operation'
+    )
+    component.configForm
+      .get('remote_ocr_api_key')
+      .setValue('rotated-synthetic-key')
+    component.saveConfig()
+    expect(
+      save.mock.calls[2][0].remote_ocr_configuration_operation
+    ).not.toEqual(save.mock.calls[0][0].remote_ocr_configuration_operation)
+  })
+
+  it('preserves authorization after loading and saving, and revokes it on credential changes', () => {
+    const config = {
+      remote_ocr_engine: 'azureai',
+      remote_ocr_api_key: '********',
+      remote_ocr_endpoint: 'https://synthetic.cognitiveservices.azure.com/',
+      remote_ocr_service_status: {
+        enabled: true,
+        authorized: true,
+        synchronized: true,
+        revision: 1,
+      },
+    } as any
+    jest.spyOn(configService, 'getConfig').mockReturnValue(of(config))
+    jest.spyOn(configService, 'saveConfig').mockReturnValue(of(config))
+    component.ngOnInit()
+    expect(component.configForm.get('remote_ocr_cloud_authorized').value).toBe(
+      true
+    )
+    component.saveConfig()
+    expect(component.configForm.get('remote_ocr_cloud_authorized').value).toBe(
+      true
+    )
+    component.configForm
+      .get('remote_ocr_endpoint')
+      .setValue('https://changed.cognitiveservices.azure.com/')
+    expect(component.configForm.get('remote_ocr_cloud_authorized').value).toBe(
+      false
+    )
+    component.discardChanges()
+    expect(component.configForm.get('remote_ocr_cloud_authorized').value).toBe(
+      true
+    )
+    component.configForm.get('remote_ocr_mode').setValue('always')
+    expect(component.configForm.get('remote_ocr_cloud_authorized').value).toBe(
+      false
+    )
+  })
 })

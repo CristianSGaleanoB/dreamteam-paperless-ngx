@@ -9,15 +9,30 @@ using PaperlessAcl.Ocr.Models.Legacy;
 
 namespace PaperlessAcl.Ocr.Adapters;
 
+/// <summary>Retained v1 adapter translating legacy models through the historical request/wait transport.</summary>
+/// <remarks>This retained path is composed only by HistoricalOcrHosting when enabled. It uses v1 job-ID envelopes, separate retries and optional S3 claim checks. The active G5 connector instead preserves Django-owned intent and receipt identity. Returning a LegacyDocumentResult does not write a Django document.</remarks>
 public sealed class OcrAclAdapter : IOcrAclAdapter
 {
+    /// <summary>Historical transport or mock used to publish and wait for a v1 completion.</summary>
     private readonly IOcrServiceClient _ocrServiceClient;
+    /// <summary>Historical job-ID status/idempotency store; not canonical document authority.</summary>
     private readonly IJobStore _jobStore;
+    /// <summary>Optional historical object-key file exchange.</summary>
     private readonly IClaimCheckStore? _claimCheck;
+    /// <summary>Historical adapter logger used for cleanup failures.</summary>
     private readonly ILogger<OcrAclAdapter> _logger;
+    /// <summary>Configured retries after the initial historical request attempt.</summary>
     private readonly int _maxRetries;
+    /// <summary>Per-attempt timeout for the historical transport/wait operation.</summary>
     private readonly TimeSpan _timeout;
 
+    /// <summary>Binds the retained v1 transport, job store and optional claim-check exchange.</summary>
+    /// <param name="ocrServiceClient">Historical v1 request/wait transport or mock.</param>
+    /// <param name="jobStore">Historical job-ID status/idempotency boundary.</param>
+    /// <param name="claimCheck">Optional historical object-key artifact exchange.</param>
+    /// <param name="maxRetries">Historical retries after the initial request attempt.</param>
+    /// <param name="timeout">Optional historical per-attempt timeout.</param>
+    /// <param name="logger">Structured logger used for payload-free processing and failure observations.</param>
     public OcrAclAdapter(
         IOcrServiceClient ocrServiceClient,
         IJobStore jobStore,
@@ -34,6 +49,12 @@ public sealed class OcrAclAdapter : IOcrAclAdapter
         _logger = logger ?? NullLogger<OcrAclAdapter>.Instance;
     }
 
+    /// <summary>Registers new historical job/correlation identities, maps legacy input and runs the configured bounded request/wait attempts.</summary>
+    /// <param name="legacyDoc">Legacy document input projected into the historical v1 contract.</param>
+    /// <param name="config">Resolved legacy OCR configuration for historical translation.</param>
+    /// <param name="inputContent">Optional original bytes staged through the historical claim check.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding historical adapter handling result with legacy-shaped output or failure information.</returns>
     public async Task<AclResult<LegacyDocumentResult>> ProcessDocumentAsync(
         LegacyConsumableDocument legacyDoc,
         LegacyOcrConfig config,
@@ -128,6 +149,11 @@ public sealed class OcrAclAdapter : IOcrAclAdapter
         }
     }
 
+    /// <summary>Validates historical completion shape, checks job terminal status and returns a legacy-shaped result with optional archive bytes.</summary>
+    /// <param name="completedEvent">Historical v1 completion envelope correlated by job ID.</param>
+    /// <param name="documentId">Existing legacy document identity, when available.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+    /// <returns>A task yielding historical adapter handling result with legacy-shaped output or failure information.</returns>
     public async Task<AclResult<LegacyDocumentResult>> HandleOcrCompletedEventAsync(
         EventEnvelope<OcrCompletedPayload> completedEvent,
         int? documentId = null,
@@ -193,6 +219,11 @@ public sealed class OcrAclAdapter : IOcrAclAdapter
         return AclResult<LegacyDocumentResult>.Success(legacyResult) with { JobId = completedEvent.JobId };
     }
 
+    /// <summary>Best-effort deletion of historical claim-check objects after successful handling; cleanup failure is logged.</summary>
+    /// <param name="inputKey">Historical claim-check input object key.</param>
+    /// <param name="outputKey">Optional historical result object key.</param>
+    /// <param name="jobId">Historical ACL job identity; distinct from active request/generation identity.</param>
+    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
     private async Task TryCleanupAsync(
         string inputKey, string? outputKey, Guid jobId, CancellationToken ct)
     {

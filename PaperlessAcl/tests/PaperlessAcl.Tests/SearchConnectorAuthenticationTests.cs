@@ -57,9 +57,9 @@ public sealed class SearchConnectorAuthenticationTests
         settings["Acl:G5:RefreshIntervalSeconds"] = "1";
         settings["Acl:G5:AutomaticRefreshIntervalSeconds"] = "3600";
         builder.Configuration.AddInMemoryCollection(settings);
-        builder.Services.AddG5ConnectorAuthentication(builder.Configuration);
+        builder.Services.AddOcrConnectorAuthentication(builder.Configuration);
         builder.Services.AddSearchConnectorAuthentication(builder.Configuration);
-        foreach (var scheme in new[] { G5ConnectorAuthentication.Scheme, SearchConnectorAuthentication.Scheme })
+        foreach (var scheme in new[] { OcrConnectorAuthentication.Scheme, SearchConnectorAuthentication.Scheme })
         {
             builder.Services.Configure<JwtBearerOptions>(scheme, jwt =>
             {
@@ -72,7 +72,7 @@ public sealed class SearchConnectorAuthenticationTests
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapPost("/search", () => "accepted").RequireAuthorization(SearchConnectorAuthentication.Policy);
-        app.MapPost("/ocr", () => "accepted").RequireAuthorization(G5ConnectorAuthentication.Policy);
+        app.MapPost("/ocr", () => "accepted").RequireAuthorization(OcrConnectorAuthentication.Policy);
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         string Token(string audience, string clientId, string scope) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor

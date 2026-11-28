@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:ocr-failed:v1",
+  "title": "OcrFailed v1 persisted-root reprocess contract",
+  "$ref": "urn:sd6:ocr:event-common:v1#/$defs/envelope",
+  "properties": {
+    "event_type": {
+      "const": "OcrFailed"
+    },
+    "schema_id": {
+      "const": "urn:sd6:ocr:ocr-failed:v1"
+    },
+    "producer": {
+      "const": "ocr-service"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "disposition": {
+          "const": "processing_failed"
+        },
+        "category": {
+          "enum": [
+            "invalid_input",
+            "unsupported_profile",
+            "processing_failed",
+            "deadline_exceeded",
+            "internal_failure"
+          ]
+        },
+        "safe_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "disposition",
+        "category",
+        "safe_code",
+        "retryable"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "causation_id"
+  ]
+}

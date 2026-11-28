@@ -8,7 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
-    <Compile Include="../../../../ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs" Link="G5/EventTrust.cs" />
+    <Compile Include="../../../../ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs" Link="Events/EventTrust.cs" />
   </ItemGroup>
 
   <PropertyGroup>

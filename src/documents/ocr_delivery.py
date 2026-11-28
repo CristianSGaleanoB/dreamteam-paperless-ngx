@@ -1,3 +1,12 @@
+"""Retained synthetic event validation and durable Django delivery primitives.
+
+The active HTTP connector reuses publication leases and receipt storage from
+DeliveryStore; the historical Catalog validates the frozen synthetic event lane.
+These Python primitives do not replace active C# translation or service-owned
+processing. Unknown sends, terminal conflicts and explicit recovery allowances
+remain separate from safe pre-publication local selection.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -72,12 +81,24 @@ INT32 = (-(2**31), 2**31 - 1)
 
 
 class ContractError(Exception):
+    """Expose a stable synthetic contract rejection code."""
+
     def __init__(self, code: str) -> None:
+        """Retain only the stable validator failure code.
+
+        Args:
+            code: Stable safe failure classification or observed redirect status.
+        """
         super().__init__(code)
         self.code = code
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate JSON object keys before either language could resolve them differently.
+
+    Args:
+        pairs: Raw JSON object name/value pairs checked before building a dictionary.
+    """
     value: dict[str, Any] = {}
     for name, item in pairs:
         if name in value:
@@ -87,10 +108,20 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _reject_constant(name: str) -> None:
+    """Reject nonfinite JSON constants outside the supported contract.
+
+    Args:
+        name: Safe field/event name selected by the containing operation.
+    """
     raise ContractError("MALFORMED_JSON")
 
 
 def _depth(value: Any) -> int:
+    """Measure nested object/array depth for bounded parsing.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if isinstance(value, dict):
         return 1 + max((_depth(item) for item in value.values()), default=0)
     if isinstance(value, list):
@@ -99,10 +130,20 @@ def _depth(value: Any) -> int:
 
 
 def _has_lone_surrogate(text: str) -> bool:
+    """Detect surrogate code points that cannot form supported contract strings.
+
+    Args:
+        text: String content checked for unsupported surrogate code points.
+    """
     return any(55296 <= ord(character) <= 57343 for character in text)
 
 
 def _check_strings(value: Any) -> None:
+    """Reject unsupported surrogate content recursively in keys and values.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if isinstance(value, str) and _has_lone_surrogate(value):
         raise ContractError("MALFORMED_JSON")
     if isinstance(value, dict):
@@ -115,6 +156,11 @@ def _check_strings(value: Any) -> None:
 
 
 def parse(raw: str) -> Any:
+    """Parse duplicate-free finite JSON using Decimal numbers and enforce nesting/string bounds.
+
+    Args:
+        raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+    """
     try:
         value = json.loads(
             raw,
@@ -132,10 +178,20 @@ def parse(raw: str) -> Any:
 
 
 def _utf8_length(raw: str) -> int:
+    """Measure exact transport bytes with surrogate-preserving encoding for subsequent rejection.
+
+    Args:
+        raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+    """
     return len(raw.encode("utf-8", "surrogatepass"))
 
 
 def _check_keywords(schema: dict[str, Any]) -> None:
+    """Require only the validator's implemented JSON Schema keyword subset.
+
+    Args:
+        schema: Known local schema using only the implemented keyword subset.
+    """
     for name, child in schema.items():
         if name not in KEYWORDS:
             raise ContractError("SCHEMA_KEYWORD")
@@ -150,6 +206,12 @@ def _check_keywords(schema: dict[str, Any]) -> None:
 
 
 def _equal(left: Any, right: Any) -> bool:
+    """Compare contract values without Python boolean/integer coercion and with Decimal numeric semantics.
+
+    Args:
+        left: First value for exact cross-language comparison.
+        right: Second value for exact cross-language comparison.
+    """
     if isinstance(left, bool) or isinstance(right, bool):
         return type(left) is type(right) and left == right
     if isinstance(left, Decimal) and isinstance(right, Decimal):
@@ -166,6 +228,11 @@ def _equal(left: Any, right: Any) -> bool:
 
 
 def _is_integer(value: Decimal) -> bool:
+    """Determine integral Decimal values without expanding unbounded exponents.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     _, digits, exponent = value.as_tuple()
     if not any(digits):
         return True
@@ -180,6 +247,12 @@ def _is_integer(value: Decimal) -> bool:
 
 
 def _is_type(name: str, value: Any) -> bool:
+    """Implement the closed schema type set with Decimal-only numeric classification.
+
+    Args:
+        name: Safe field/event name selected by the containing operation.
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if name == "object":
         return isinstance(value, dict)
     if name == "array":
@@ -198,6 +271,12 @@ def _is_type(name: str, value: Any) -> bool:
 
 
 def _within_number_bounds(schema: dict[str, Any], value: Decimal) -> bool:
+    """Check finite numeric schema bounds using the retained cross-language decimal/double rules.
+
+    Args:
+        schema: Known local schema using only the implemented keyword subset.
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if abs(value) <= DECIMAL_MAXIMUM and (value == 0 or abs(value) >= DECIMAL_SMALLEST):
         current: Decimal | float = value
         bound = Decimal
@@ -216,7 +295,14 @@ def _within_number_bounds(schema: dict[str, Any], value: Decimal) -> bool:
 
 
 class Catalog:
+    """Validate the frozen synthetic event schemas locally without fetching remote references."""
+
     def __init__(self, directory: Path) -> None:
+        """Load supported schema files and reject unsupported keywords or duplicate schema identifiers.
+
+        Args:
+            directory: Caller-owned private checkpoint or thumbnail workspace.
+        """
         self.directory = directory
         self.schemas: dict[str, dict[str, Any]] = {}
         for path in sorted(directory.glob("*.schema.json")):
@@ -228,11 +314,22 @@ class Catalog:
             self.schemas[identifier] = schema
 
     def validate_schema(self, schema_id: str, value: Any) -> None:
+        """Require a known schema/reference and reject values outside its implemented constraints.
+
+        Args:
+            schema_id: Known local schema identifier and optional JSON Pointer.
+            value: Value whose exact supported shape is checked or serialized.
+        """
         root = self.schemas.get(schema_id.split("#", maxsplit=1)[0])
         if root is None or not self._valid({"$ref": schema_id}, value, root):
             raise ContractError("SCHEMA_INVALID")
 
     def read_event(self, raw: str) -> dict[str, Any]:
+        """Bound event bytes, parse the closed event type and require its frozen schema.
+
+        Args:
+            raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+        """
         if _utf8_length(raw) > MAXIMUM_EVENT_BYTES:
             raise ContractError("EVENT_TOO_LARGE")
         value = parse(raw)
@@ -247,6 +344,12 @@ class Catalog:
         return value
 
     def _resolve(self, reference: str, root: dict[str, Any]) -> tuple[Any, Any]:
+        """Resolve only known local schema identities and JSON Pointer members.
+
+        Args:
+            reference: Operator audit reference or held legacy comparison reference, according to this operation.
+            root: Existing absolute shared artifact-volume root.
+        """
         base, _, pointer = reference.partition("#")
         target = root if base == "" else self.schemas.get(base)
         if target is None:
@@ -260,6 +363,13 @@ class Catalog:
         return (resolved, target)
 
     def _valid(self, schema: dict[str, Any], value: Any, root: dict[str, Any]) -> bool:
+        """Evaluate the supported schema subset recursively without inferring unimplemented keywords.
+
+        Args:
+            schema: Known local schema using only the implemented keyword subset.
+            value: Value whose exact supported shape is checked or serialized.
+            root: Existing absolute shared artifact-volume root.
+        """
         if "$ref" in schema:
             resolved, target = self._resolve(schema["$ref"], root)
             if not self._valid(resolved, value, target):
@@ -297,6 +407,13 @@ class Catalog:
         value: dict[str, Any],
         root: dict[str, Any],
     ) -> bool:
+        """Check required/properties and explicit additional-property rejection.
+
+        Args:
+            schema: Known local schema using only the implemented keyword subset.
+            value: Value whose exact supported shape is checked or serialized.
+            root: Existing absolute shared artifact-volume root.
+        """
         if any(name not in value for name in schema.get("required", [])):
             return False
         properties = schema.get("properties")
@@ -312,6 +429,12 @@ class Catalog:
 
     @staticmethod
     def _valid_string(schema: dict[str, Any], value: str) -> bool:
+        """Check string length and the supplied schema pattern.
+
+        Args:
+            schema: Known local schema using only the implemented keyword subset.
+            value: Value whose exact supported shape is checked or serialized.
+        """
         if "minLength" in schema and len(value) < int(schema["minLength"]):
             return False
         if "maxLength" in schema and len(value) > int(schema["maxLength"]):
@@ -324,6 +447,13 @@ class Catalog:
         value: list[Any],
         root: dict[str, Any],
     ) -> bool:
+        """Check array count and validate each item against its declared schema.
+
+        Args:
+            schema: Known local schema using only the implemented keyword subset.
+            value: Value whose exact supported shape is checked or serialized.
+            root: Existing absolute shared artifact-volume root.
+        """
         if "minItems" in schema and len(value) < int(schema["minItems"]):
             return False
         if "maxItems" in schema and len(value) > int(schema["maxItems"]):
@@ -335,7 +465,7 @@ class Catalog:
 
 
 class DeliveryConflict(Exception):
-    pass
+    """Signal immutable intent, publication ownership or receipt conflicts requiring retained recovery."""
 
 
 RECOVERABLE_HOLDS = frozenset(
@@ -345,6 +475,8 @@ RECOVERABLE_HOLDS = frozenset(
 
 @dataclass(frozen=True)
 class RecoveryAllowance:
+    """Explicit finite recovery send allowance bound to the prior hold and revision."""
+
     operation_id: str
     revision: int
     starting_send_count: int
@@ -355,6 +487,7 @@ class RecoveryAllowance:
     original_hold: str
 
     def __post_init__(self):
+        """Validate canonical recovery identity, aware expiry and finite additional-send/jitter limits."""
         valid = (
             str(UUID(self.operation_id)) == self.operation_id
             and type(self.revision) is int
@@ -377,6 +510,7 @@ class RecoveryAllowance:
             raise ValueError("RECOVERY_LIMITS_INVALID")
 
     def metadata(self):
+        """Serialize the validated explicit recovery allowance for durable storage."""
         value = asdict(self)
         value["expires_at"] = self.expires_at.isoformat()
         value["retry_jitter_caps_seconds"] = list(self.retry_jitter_caps_seconds)
@@ -385,12 +519,20 @@ class RecoveryAllowance:
 
 @dataclass(frozen=True)
 class LocalSelection:
+    """Result of checking conclusive no-publication eligibility for retained historical local selection."""
+
     selected: bool
     reason: str
     revision: int
 
 
 def _finite(value, *, positive):
+    """Require a finite numeric value with the selected positive/nonnegative bound.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+        positive: Whether zero is also rejected by the numeric bound.
+    """
     return (
         type(value) in {int, float}
         and math.isfinite(value)
@@ -399,7 +541,14 @@ def _finite(value, *, positive):
 
 
 def _metadata(attempt):
+    """Validate recovery/local-selection metadata while preserving separate active connector/comparison evidence.
+
+    Args:
+        attempt: Durable immutable request and publication state.
+    """
     value = attempt.recovery_metadata
+    if isinstance(value, dict) and "g5_publication" in value:
+        value = {key: item for key, item in value.items() if key != "g5_publication"}
     if isinstance(value, dict) and "i6_comparison" in value:
         evidence = value["i6_comparison"]
         if (
@@ -461,7 +610,15 @@ def _metadata(attempt):
 
 
 class DeliveryStore:
+    """Own durable Django intent, bounded publication reservations and immutable receipt primitives."""
+
     def __init__(self, catalog_directory, *, using="default"):
+        """Load the retained synthetic catalog and bind one Django database alias.
+
+        Args:
+            using: Django database alias shared by the related coordination transactions.
+            catalog_directory: Local frozen synthetic schema catalog required by retained delivery primitives.
+        """
         self.catalog = Catalog(catalog_directory)
         required = set(EVENT_SCHEMAS.values()) | {
             "urn:sd6:ocr:event-common:v1",
@@ -472,6 +629,12 @@ class DeliveryStore:
         self.using = using
 
     def register(self, raw, *, route_revision):
+        """Persist a frozen synthetic request identity or require exact matching retained intent.
+
+        Args:
+            raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+            route_revision: Saved route revision identifying the accepted integration semantics.
+        """
         event = self.catalog.read_event(raw)
         if not self._synthetic(event):
             raise ContractError("UNSUPPORTED_PROFILE")
@@ -508,9 +671,20 @@ class DeliveryStore:
             raise
 
     def get(self, request_id):
+        """Read the exact stable request identity from the selected database.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         return OcrDeliveryAttempt.objects.using(self.using).get(pk=request_id)
 
     def publication_context(self, attempt, *, operation_id=None):
+        """Require the matching explicitly authorized recovery operation and reject already selected local work.
+
+        Args:
+            attempt: Durable immutable request and publication state.
+            operation_id: Explicit recovery/local-selection audit identity; never a new request ID.
+        """
         allowance, local = _metadata(attempt)
         if local is not None:
             raise DeliveryConflict("LOCAL_SELECTED")
@@ -538,6 +712,18 @@ class DeliveryStore:
         retry_jitter_caps_seconds,
         now=None,
     ):
+        """Commit one finite additional-send allowance only for eligible held work with no receipt or unresolved live publisher.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            revision: Expected durable revision for a fenced publication/recovery update.
+            operation_id: Explicit recovery/local-selection audit identity; never a new request ID.
+            additional_sends: Finite extra attempts explicitly authorized for this recovery operation.
+            expires_at: Aware absolute recovery deadline.
+            send_timeout_seconds: Finite per-send timeout retained by the publication policy.
+            retry_jitter_caps_seconds: One finite nonnegative jitter cap per additional retry.
+            now: Aware current clock observation, or injected equivalent for verification.
+        """
         operation_id = str(UUID(str(operation_id)))
         with transaction.atomic(using=self.using):
             attempt = (
@@ -586,7 +772,10 @@ class DeliveryStore:
                 pk=request_id,
                 revision=revision,
             ).update(
-                recovery_metadata=requested.metadata(),
+                recovery_metadata={
+                    **attempt.recovery_metadata,
+                    **requested.metadata(),
+                },
                 revision=revision + 1,
                 ever_unknown=attempt.ever_unknown
                 or attempt.publisher_token is not None,
@@ -595,6 +784,13 @@ class DeliveryStore:
             return self.get(request_id)
 
     def select_local(self, request_id, *, revision, operation_id):
+        """Record local selection only when intent and every retained publication observation conclusively permit it.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            revision: Expected durable revision for a fenced publication/recovery update.
+            operation_id: Explicit recovery/local-selection audit identity; never a new request ID.
+        """
         operation_id = str(UUID(str(operation_id)))
         with transaction.atomic(using=self.using):
             attempt = (
@@ -648,6 +844,12 @@ class DeliveryStore:
             )
 
     def _local_reason(self, attempt, allowance):
+        """Return the exact blocking reason when any reservation, publication, receipt or recovery evidence prevents local selection.
+
+        Args:
+            attempt: Durable immutable request and publication state.
+            allowance: Previously authorized finite additional-send recovery policy, if present.
+        """
         self._check_intent(attempt)
         if attempt.send_count != 0:
             return "PREVIOUSLY_RESERVED"
@@ -676,12 +878,22 @@ class DeliveryStore:
         return None
 
     def _check_intent(self, attempt):
+        """Verify the retained fingerprint and frozen synthetic request scope.
+
+        Args:
+            attempt: Durable immutable request and publication state.
+        """
         if _digest(attempt.request_body) != attempt.request_fingerprint:
             raise DeliveryConflict("INTENT_CORRUPT")
         if not self._synthetic(self.catalog.read_event(attempt.request_body)):
             raise ContractError("UNSUPPORTED_PROFILE")
 
     def _has_receipt(self, attempt):
+        """Test whether any durable receipt already constrains this request.
+
+        Args:
+            attempt: Durable immutable request and publication state.
+        """
         return (
             OcrDeliveryReceipt.objects.using(self.using)
             .filter(attempt=attempt)
@@ -689,9 +901,19 @@ class DeliveryStore:
         )
 
     def pending_publications(self, *, limit):
+        """Return a bounded oldest-first set of ordinary pending requests.
+
+        Args:
+            limit: Positive maximum number of durable attempts to return.
+        """
         return self._oldest({PublicationState.PENDING}, limit)
 
     def resumable_publications(self, *, limit):
+        """Return bounded ordinary pending/unknown/rejected work without consuming explicit recovery allowances.
+
+        Args:
+            limit: Positive maximum number of durable attempts to return.
+        """
         return self._oldest(
             {
                 PublicationState.PENDING,
@@ -702,12 +924,24 @@ class DeliveryStore:
         )
 
     def _oldest(self, states, limit):
+        """Select bounded oldest work while excluding explicit recovery/local/comparison coordination contexts.
+
+        Args:
+            states: Eligible durable publication-state set.
+            limit: Positive maximum number of durable attempts to return.
+        """
         if type(limit) is not int or limit < 1:
             raise ValueError("BATCH_LIMIT")
         return list(
             OcrDeliveryAttempt.objects.using(self.using)
             .filter(publication_state__in=states)
-            .filter(recovery_metadata={})
+            .filter(
+                Q(recovery_metadata={})
+                | Q(recovery_metadata__has_key="g5_publication"),
+            )
+            .exclude(recovery_metadata__has_key="recovery")
+            .exclude(recovery_metadata__has_key="local_selection")
+            .exclude(recovery_metadata__has_key="i6_comparison")
             .order_by("created_at", "request_id")[:limit],
         )
 
@@ -723,6 +957,18 @@ class DeliveryStore:
         recovery_operation_id=None,
         clock=None,
     ):
+        """Commit revision-fenced unknown/send-count/lease state before any external send.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            revision: Expected durable revision for a fenced publication/recovery update.
+            publisher_token: Django-owned fenced send reservation token.
+            deadline: Retained absolute publication deadline.
+            lease_until: Bounded publisher ownership expiry.
+            now: Aware current clock observation, or injected equivalent for verification.
+            recovery_operation_id: Matching explicit recovery context identity, when required.
+            clock: Injected current time source; does not reset retained deadlines.
+        """
         publisher_token = UUID(str(publisher_token))
         with transaction.atomic(using=self.using):
             attempt = self._locked(request_id, revision)
@@ -787,6 +1033,14 @@ class DeliveryStore:
             return self.get(request_id)
 
     def record_publication(self, request_id, *, revision, publisher_token, outcome):
+        """Record observed send knowledge under the matching publisher token without erasing prior uncertainty.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            revision: Expected durable revision for a fenced publication/recovery update.
+            publisher_token: Django-owned fenced send reservation token.
+            outcome: Observed send knowledge or guarded cleanup disposition.
+        """
         publisher_token = UUID(str(publisher_token))
         if outcome not in {
             PublicationState.CONFIRMED,
@@ -826,6 +1080,13 @@ class DeliveryStore:
             return self.get(request_id)
 
     def hold(self, request_id, *, revision, reason):
+        """Retain a publication under an explicit safe hold reason and expected revision.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            revision: Expected durable revision for a fenced publication/recovery update.
+            reason: Bounded safe hold/rejection classification.
+        """
         _reason(reason)
         with transaction.atomic(using=self.using):
             attempt = self._locked(request_id, revision)
@@ -850,6 +1111,14 @@ class DeliveryStore:
             return self.get(request_id)
 
     def record_receipt(self, raw, *, stream, group, entry_id):
+        """Validate frozen synthetic binding and commit one immutable received receipt or safe conflict quarantine.
+
+        Args:
+            raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+            stream: Exact observed stream identity.
+            group: Consumer group owning the delivery.
+            entry_id: Exact broker delivery identity.
+        """
         for value, maximum in ((stream, 256), (group, 256), (entry_id, 128)):
             if not isinstance(value, str) or not 1 <= len(value) <= maximum:
                 raise ValueError("DELIVERY_SOURCE")
@@ -920,6 +1189,15 @@ class DeliveryStore:
             return receipt
 
     def quarantine_receipt(self, raw, *, stream, group, entry_id, reason):
+        """Store payload-free rejection identity under the observed stream/group/entry/digest.
+
+        Args:
+            raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+            stream: Exact observed stream identity.
+            group: Consumer group owning the delivery.
+            entry_id: Exact broker delivery identity.
+            reason: Bounded safe hold/rejection classification.
+        """
         for value, maximum in ((stream, 256), (group, 256), (entry_id, 128)):
             if not isinstance(value, str) or not 1 <= len(value) <= maximum:
                 raise ValueError("DELIVERY_SOURCE")
@@ -935,6 +1213,13 @@ class DeliveryStore:
             )
 
     def _quarantine(self, source, reason, attempt=None):
+        """Reuse or create the exact safe quarantine receipt without retaining an untrusted body.
+
+        Args:
+            source: Original private input path.
+            reason: Bounded safe hold/rejection classification.
+            attempt: Durable immutable request and publication state.
+        """
         _reason(reason)
         receipt, _ = OcrDeliveryReceipt.objects.using(self.using).get_or_create(
             **source,
@@ -947,6 +1232,12 @@ class DeliveryStore:
         return receipt
 
     def _locked(self, request_id, revision):
+        """Lock the attempt row and require its expected publication revision.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            revision: Expected durable revision for a fenced publication/recovery update.
+        """
         attempt = (
             OcrDeliveryAttempt.objects.using(self.using)
             .select_for_update()
@@ -958,6 +1249,11 @@ class DeliveryStore:
 
     @staticmethod
     def _synthetic(event):
+        """Require the exact frozen transport-test profile, options and checksum/snapshot binding.
+
+        Args:
+            event: Parsed frozen synthetic envelope whose binding is checked.
+        """
         if event["event_type"] != "DocumentReceived":
             return False
         payload = event["payload"]
@@ -984,6 +1280,12 @@ class DeliveryStore:
 
     @staticmethod
     def _binding(request, outcome):
+        """Require matching request/generation/target/options/causation and synthetic output intent.
+
+        Args:
+            request: Original authenticated request; existing permission handling is preserved.
+            outcome: Observed send knowledge or guarded cleanup disposition.
+        """
         if outcome["attempt_generation"] < request["attempt_generation"]:
             raise ContractError("STALE_GENERATION")
         fields = (
@@ -1012,10 +1314,20 @@ class DeliveryStore:
 
 
 def _digest(raw):
+    """Hash exact retained UTF-8 event bytes with the implemented surrogate behavior.
+
+    Args:
+        raw: Exact serialized envelope or checkpoint bytes to parse, fingerprint or retain.
+    """
     return hashlib.sha256(raw.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def _sorted_json(value):
+    """Serialize ordered synthetic snapshot values while preserving Decimal representation.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if isinstance(value, dict):
         return (
             "{"
@@ -1033,5 +1345,10 @@ def _sorted_json(value):
 
 
 def _reason(value):
+    """Require a bounded uppercase underscore safe retention/quarantine code.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+    """
     if not isinstance(value, str) or re.fullmatch(r"[A-Z_]{1,80}", value) is None:
         raise ValueError("SAFE_REASON")

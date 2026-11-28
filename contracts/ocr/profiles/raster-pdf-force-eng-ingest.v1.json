@@ -1,0 +1,126 @@
+{
+  "id": "raster-pdf-force-eng-ingest",
+  "revision": 1,
+  "options_schema": "urn:sd6:ocr:g4:v1#/$defs/options",
+  "digest_algorithm": "sha256-jcs/1",
+  "operation": "provisional_upload_intake",
+  "input": {
+    "media_type": "application/pdf",
+    "maximum_bytes": 10485760,
+    "pages": 1,
+    "encrypted": false,
+    "signed": false,
+    "image_only": true,
+    "synthetic_allowlist_required": true
+  },
+  "ownership": {
+    "text": "service_processing_result",
+    "working_archive": "service_temporary_processing_result",
+    "canonical_application": "monolith",
+    "archive_policy": "monolith",
+    "thumbnail": "monolith_archive_or_source",
+    "page_count_and_pdf_metadata": "monolith_source",
+    "date_and_downstream": "monolith"
+  },
+  "text_pipeline": {
+    "revision": "legacy-raster-text/1",
+    "sidecar": {
+      "prefer_when_file_present": true,
+      "incomplete_marker": "[OCR skipped on page",
+      "otherwise": "pdf_text_fallback"
+    },
+    "pdf_fallback": "pdftotext_layout_UTF8_then_same_reader",
+    "reader": {
+      "encoding_detection": [
+        {
+          "bom_hex": [
+            "fffe",
+            "feff"
+          ],
+          "encoding": "utf-16"
+        },
+        {
+          "bom_hex": [
+            "efbbbf"
+          ],
+          "encoding": "utf-8-sig"
+        }
+      ],
+      "default_encoding": "utf-8",
+      "decode_error_fallback": {
+        "encoding": "utf-8",
+        "errors": "replace"
+      },
+      "nul_handling": "remove_before_normalization"
+    },
+    "normalization": {
+      "unicode_whitespace_codepoints": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        28,
+        29,
+        30,
+        31,
+        32,
+        133,
+        160,
+        5760,
+        8192,
+        8193,
+        8194,
+        8195,
+        8196,
+        8197,
+        8198,
+        8199,
+        8200,
+        8201,
+        8202,
+        8232,
+        8233,
+        8239,
+        8287,
+        12288
+      ],
+      "ordered_rules": [
+        {
+          "pattern": "([^\\S\\r\\n]+)",
+          "replacement": " "
+        },
+        {
+          "pattern": "([\\n\\r]+)([^\\S\\n\\r]+)",
+          "replacement": "\\1"
+        },
+        {
+          "pattern": "([^\\S\\n\\r]+)$",
+          "replacement": ""
+        },
+        {
+          "operation": "strip_unicode_whitespace"
+        },
+        {
+          "operation": "replace_remaining_NUL_with_space"
+        },
+        {
+          "operation": "empty_becomes_no_text"
+        }
+      ],
+      "extra_unicode_normalization": false
+    },
+    "force_retry": {
+      "maximum_additional_calls": 1,
+      "causes": [
+        "NoTextFoundException",
+        "InputFileError",
+        "PriorOcrFoundError"
+      ]
+    },
+    "valid_empty_success": true,
+    "missing_or_null_success_text": "invalid_contract"
+  },
+  "engine_manifest": "required_external_SHA256_binding;no_engine_versions_approved_here",
+  "artifact_lifecycle": "D06_D07_not_selected"
+}

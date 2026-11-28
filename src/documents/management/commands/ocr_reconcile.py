@@ -28,13 +28,21 @@ from documents.ocr_coordination import CoordinationStore
 from documents.ocr_coordination_models import OcrApplication
 from documents.ocr_coordination_models import OcrIntake
 from documents.ocr_intake import require_default_database
+from documents.ocr_intake_continuation import recovery_disposition
 from documents.ocr_intake_recovery import reconcile_intake
 
 
 class Command(BaseCommand):
+    """Inspect or explicitly reconcile OCR artifact, existing-document and intake obligations using durable proof."""
+
     help = "Inspect, release or sweep OCR artifact namespaces on the shared volume."
 
     def add_arguments(self, parser):
+        """Declare the existing command's bounded identity, evidence and operation arguments.
+
+        Args:
+            parser: Original parser or workspace facade borrowed by canonical continuation.
+        """
         actions = parser.add_subparsers(dest="action", required=True)
         inspect = actions.add_parser("inspect")
         inspect.add_argument("request_id")
@@ -80,6 +88,12 @@ class Command(BaseCommand):
         intake_resolve.add_argument("--reference", required=True)
 
     def handle(self, *args, **options):
+        """Inspect or explicitly reconcile OCR artifact, existing-document and intake obligations using durable proof. Missing or conflicting proof remains a visible command failure.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            options: Existing validated runtime/command options without changing defaults.
+        """
         if options["action"].startswith("intake-"):
             try:
                 require_default_database()
@@ -101,6 +115,20 @@ class Command(BaseCommand):
                         if row.mutation_id
                         else None,
                         "completion_recorded": bool(row.evidence.get("completion")),
+                        "recovery_protocol": row.evidence.get("continuation", {}).get(
+                            "protocol",
+                        ),
+                        "recovery_phase": row.evidence.get("continuation", {}).get(
+                            "phase",
+                        ),
+                        "recovery_epoch": row.evidence.get("continuation", {}).get(
+                            "epoch",
+                        ),
+                        "recovery_disposition": recovery_disposition(row),
+                        "automatic_recovery_hold": row.evidence.get(
+                            "automatic_recovery_hold",
+                        ),
+                        "recovery_delivery": row.evidence.get("recovery_delivery"),
                     }
             except CoordinationConflict as error:
                 raise CommandError(str(error)) from None

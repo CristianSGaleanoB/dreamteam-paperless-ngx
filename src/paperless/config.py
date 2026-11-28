@@ -199,7 +199,12 @@ class GeneralConfig(BaseConfig):
 @dataclasses.dataclass
 class RemoteOCRConfig(BaseConfig):
     """
-    Settings for the remote (cloud) OCR parser
+    Resolve the existing cloud-engine choice from UI configuration and settings.
+
+    General multiformat admission snapshots this engine/mode through
+    ``ocr_general.effective_cloud_engine``. The service destination remains
+    separately controlled by ``OCR_SERVICE_MICROSERVICE``; Azure credentials
+    used by OCR Service are not taken from this legacy configuration object.
     """
 
     remote_ocr_engine: str | None = dataclasses.field(init=False)
@@ -208,6 +213,11 @@ class RemoteOCRConfig(BaseConfig):
     remote_ocr_mode: RemoteOCRMode = dataclasses.field(init=False)
 
     def __post_init__(self) -> None:
+        """Resolve existing UI engine/mode settings with their original deployment fallbacks.
+
+        General service admission reads the engine/mode choice but does not forward this
+        legacy credential/endpoint state into OCR Service.
+        """
         app_config = self._get_config_instance()
 
         self.remote_ocr_engine = (
@@ -226,11 +236,14 @@ class RemoteOCRConfig(BaseConfig):
     @property
     def remote_ocr_by_default(self) -> bool:
         """
-        Whether every supported document goes to the remote engine.
+        Whether the existing engine preference applies without an explicit override.
 
         When False the remote engine is used only for documents that
         explicitly asked for it, i.e. a workflow matched during consumption or
         the user ticked the box when reprocessing.
+
+        Active General multiformat routing still applies its independent service
+        destination, admission and pinned-policy checks before any cloud request.
         """
         return self.remote_ocr_mode == RemoteOCRMode.ALWAYS
 

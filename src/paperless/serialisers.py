@@ -15,6 +15,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.core.files.uploadedfile import UploadedFile
+from django.db import transaction
 from PIL import Image
 from rest_framework import serializers
 from rest_framework.authtoken.serializers import AuthTokenSerializer
@@ -227,7 +228,36 @@ class ApplicationConfigurationSerializer(
         max_length=1024,
     )
 
+    remote_ocr_service_status = serializers.SerializerMethodField()
+    remote_ocr_cloud_authorized = serializers.BooleanField(
+        write_only=True,
+        required=False,
+    )
+    remote_ocr_configuration_revision = serializers.IntegerField(
+        write_only=True,
+        required=False,
+        min_value=0,
+    )
+    remote_ocr_configuration_operation = serializers.UUIDField(
+        write_only=True,
+        required=False,
+    )
+
     OBFUSCATED_FIELDS = ("llm_api_key", "remote_ocr_api_key")
+
+    def get_remote_ocr_service_status(self, instance):
+        from documents.ocr_azure_configuration import status
+
+        return status(instance)
+
+    def to_representation(self, instance):
+        result = super().to_representation(instance)
+        service = result["remote_ocr_service_status"]
+        if service.get("enabled"):
+            result["remote_ocr_api_key"] = (
+                "********" if service.get("configured") else None
+            )
+        return result
 
     def get_externally_configured_variables(
         self,
@@ -273,9 +303,24 @@ class ApplicationConfigurationSerializer(
         return super().run_validation(data)
 
     def update(self, instance, validated_data):
-        if instance.app_logo and "app_logo" in validated_data:
-            instance.app_logo.delete()
-        return super().update(instance, validated_data)
+        from documents.ocr_azure_configuration import synchronize
+
+        with transaction.atomic():
+            instance = ApplicationConfiguration.objects.select_for_update().get(
+                pk=instance.pk,
+            )
+            synchronize(
+                instance,
+                validated_data,
+                actor_id=getattr(
+                    getattr(self.context.get("request"), "user", None),
+                    "pk",
+                    None,
+                ),
+            )
+            if instance.app_logo and "app_logo" in validated_data:
+                instance.app_logo.delete()
+            return super().update(instance, validated_data)
 
     def _sanitize_raster_image(self, file: UploadedFile) -> UploadedFile:
         try:

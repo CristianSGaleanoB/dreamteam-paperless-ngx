@@ -19,6 +19,66 @@
                                 <h5 class="mt-4 mb-3">{{section}}</h5>
                             }
                             <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-2">
+                                @if (
+                                  section === ConfigSection.RemoteOCR &&
+                                  initialConfig?.remote_ocr_service_status?.enabled
+                                ) {
+                                  <div class="alert alert-info" i18n>
+                                    OCR Service owns the Azure credentials. Saving checks
+                                    persistence and policy integrity; Azure connectivity is not
+                                    tested.
+                                  </div>
+                                  @if (
+                                    !initialConfig.remote_ocr_service_status.available ||
+                                    !initialConfig.remote_ocr_service_status.synchronized
+                                  ) {
+                                    <div class="alert alert-warning" i18n>
+                                      Cloud configuration is unavailable or out of sync. Retry
+                                      an unchanged failed save, or reload and review the
+                                      configuration before uploading Cloud documents.
+                                    </div>
+                                  }
+                                  <p role="status" class="col-12">
+                                    @if (initialConfig.remote_ocr_service_status.configured) {
+                                      @if (
+                                        initialConfig.remote_ocr_service_status.authorized &&
+                                        initialConfig.remote_ocr_service_status.synchronized
+                                      ) {
+                                        <span i18n
+                                          >Azure credentials saved. Cloud processing is
+                                          authorized.</span
+                                        >
+                                      } @else {
+                                        <span i18n
+                                          >Azure credentials saved. Cloud processing is not
+                                          authorized or is out of sync.</span
+                                        >
+                                      }
+                                    } @else {
+                                      <span i18n
+                                        >Azure is not configured. Local OCR needs no Azure
+                                        credentials.</span
+                                      >
+                                    }
+                                  </p>
+                                  <label class="form-check mb-3">
+                                    <input
+                                      class="form-check-input"
+                                      type="checkbox"
+                                      formControlName="remote_ocr_cloud_authorized"
+                                    />
+                                    <span class="form-check-label" i18n
+                                      >I explicitly authorize sending document content to the
+                                      external Azure Cloud provider. Only use documents
+                                      authorized for Cloud processing.</span
+                                    >
+                                  </label>
+                                  @if (errors['remote_ocr_endpoint']) {
+                                    <div class="alert alert-danger">
+                                      {{ errors['remote_ocr_endpoint'] }}
+                                    </div>
+                                  }
+                                }
                                 @for (option of getCategoryOptions(category, section); track option.key) {
                                     <div class="col">
                                         <div class="card bg-light">

@@ -1,0 +1,28 @@
+# Offline harness validation only. Existing applications are never included here.
+services:
+  lab-harness:
+    image: sd6-ocr-local/django:local
+    pull_policy: never
+    profiles: [lab]
+    entrypoint: [python3, -B]
+    command: [-m, unittest, discover, -s, /lab/tests/contract, -p, test_runner.py, -v]
+    working_dir: /lab
+    user: "65534:65534"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 64
+    mem_limit: 256m
+    # Mask the image's VOLUME declarations with disposable memory mounts.
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /usr/src/paperless/consume:rw,noexec,nosuid,size=1m
+      - /usr/src/paperless/data:rw,noexec,nosuid,size=1m
+      - /usr/src/paperless/export:rw,noexec,nosuid,size=1m
+      - /usr/src/paperless/media:rw,noexec,nosuid,size=1m
+    volumes:
+      - type: bind
+        source: .
+        target: /lab
+        read_only: true

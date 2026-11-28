@@ -21,12 +21,14 @@ import {
   ConfigCategory,
   ConfigOption,
   ConfigOptionType,
+  ConfigSection,
   PaperlessConfig,
   PaperlessConfigOptions,
 } from 'src/app/data/paperless-config'
 import { ConfigService } from 'src/app/services/config.service'
 import { SettingsService } from 'src/app/services/settings.service'
 import { ToastService } from 'src/app/services/toast.service'
+import { v4 as uuidv4 } from 'uuid'
 import { FileComponent } from '../../common/input/file/file.component'
 import { NumberComponent } from '../../common/input/number/number.component'
 import { PasswordComponent } from '../../common/input/password/password.component'
@@ -64,9 +66,11 @@ export class ConfigComponent
   private settingsService = inject(SettingsService)
 
   public readonly ConfigOptionType = ConfigOptionType
+  public readonly ConfigSection = ConfigSection
+  private pendingConfiguration: { body: string; operation: string }
 
   // generated dynamically
-  public configForm = new FormGroup({})
+  public configForm = new FormGroup<Record<string, FormControl>>({})
 
   public errors = {}
   public externallyConfiguredVariables = new Set<string>()
@@ -99,12 +103,29 @@ export class ConfigComponent
   constructor() {
     super()
     this.configForm.addControl('id', new FormControl())
+    this.configForm.addControl(
+      'remote_ocr_cloud_authorized',
+      new FormControl(false)
+    )
     PaperlessConfigOptions.forEach((option) => {
       this.configForm.addControl(option.key, new FormControl())
     })
   }
 
   ngOnInit(): void {
+    for (const key of [
+      'remote_ocr_engine',
+      'remote_ocr_endpoint',
+      'remote_ocr_api_key',
+      'remote_ocr_mode',
+    ]) {
+      this.configForm
+        .get(key)
+        .valueChanges.pipe(takeUntil(this.unsubscribeNotifier))
+        .subscribe(() => {
+          this.configForm.get('remote_ocr_cloud_authorized').setValue(false)
+        })
+    }
     this.configService
       .getConfig()
       .pipe(takeUntil(this.unsubscribeNotifier))
@@ -153,6 +174,13 @@ export class ConfigComponent
   }
 
   private initialize(config: PaperlessConfig) {
+    if (config.remote_ocr_service_status?.enabled) {
+      config.remote_ocr_cloud_authorized = Boolean(
+        config.remote_ocr_service_status.authorized &&
+        config.remote_ocr_service_status.synchronized
+      )
+    }
+    this.errors = {}
     this.externallyConfiguredVariables = new Set(
       config.externally_configured_variables ?? []
     )
@@ -164,13 +192,22 @@ export class ConfigComponent
         .pipe(takeUntil(this.unsubscribeNotifier))
         .subscribe((state) => {
           this.configForm.patchValue(state, { emitEvent: false })
+          this.configForm.updateValueAndValidity()
         })
 
       this.isDirty$ = dirtyCheck(this.configForm, this.store.asObservable(), {
-        excludeKeys: ['externally_configured_variables'],
+        excludeKeys: [
+          'externally_configured_variables',
+          'remote_ocr_service_status',
+          'remote_ocr_service_configuration',
+          ...(!config.remote_ocr_service_status?.enabled
+            ? ['remote_ocr_cloud_authorized']
+            : []),
+        ],
       })
     }
-    this.configForm.patchValue(config)
+    this.configForm.patchValue(config, { emitEvent: false })
+    this.configForm.updateValueAndValidity()
 
     this.initialConfig = config
   }
@@ -180,9 +217,20 @@ export class ConfigComponent
   }
 
   public saveConfig() {
+    const config = { ...this.configForm.value } as PaperlessConfig
+    if (this.initialConfig?.remote_ocr_service_status?.enabled) {
+      config.remote_ocr_configuration_revision =
+        this.initialConfig.remote_ocr_service_status.revision ?? 0
+      const body = JSON.stringify(config)
+      if (this.pendingConfiguration?.body !== body) {
+        this.pendingConfiguration = { body, operation: uuidv4() }
+      }
+      config.remote_ocr_configuration_operation =
+        this.pendingConfiguration.operation
+    }
     this.loading.set(true)
     this.configService
-      .saveConfig(this.configForm.value as PaperlessConfig)
+      .saveConfig(config)
       .pipe(takeUntil(this.unsubscribeNotifier), first())
       .subscribe({
         next: (config) => {
@@ -190,10 +238,12 @@ export class ConfigComponent
           this.initialize(config)
           this.store.next(config)
           this.settingsService.initializeSettings().subscribe()
+          this.pendingConfiguration = undefined
           this.toastService.showInfo($localize`Configuration updated`)
         },
         error: (e) => {
           this.loading.set(false)
+          this.errors = e.error ?? {}
           this.toastService.showError(
             $localize`An error occurred updating configuration`,
             e
@@ -203,7 +253,10 @@ export class ConfigComponent
   }
 
   public discardChanges() {
-    this.configForm.reset(this.initialConfig)
+    this.errors = {}
+    this.pendingConfiguration = undefined
+    this.configForm.reset(this.initialConfig, { emitEvent: false })
+    this.configForm.updateValueAndValidity()
   }
 
   public uploadFile(file: File, key: string) {

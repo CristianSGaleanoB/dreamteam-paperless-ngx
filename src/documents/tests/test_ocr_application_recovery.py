@@ -82,6 +82,34 @@ def test_corrupt_process_identity_never_proves_a_live_owner_stopped(corruption):
     assert not proven_stopped(process)
 
 
+@pytest.mark.parametrize("namespace_changed", [False, True])
+def test_prior_boot_on_the_same_host_proves_owner_stopped(namespace_changed):
+    from uuid import uuid4
+
+    process = process_identity()
+    process["boot_id"] = str(uuid4())
+    if namespace_changed:
+        process["pid_namespace"] = "pid:[prior-boot]"
+    assert proven_stopped(process)
+
+
+@pytest.mark.parametrize("different_boot", [False, True])
+def test_foreign_host_never_proves_owner_stopped(different_boot):
+    from uuid import uuid4
+
+    process = process_identity()
+    process["host"] += "-another-host"
+    if different_boot:
+        process["boot_id"] = str(uuid4())
+    assert not proven_stopped(process)
+
+
+def test_same_boot_foreign_namespace_cannot_prove_owner_stopped():
+    process = process_identity()
+    process["pid_namespace"] = "pid:[another-namespace]"
+    assert not proven_stopped(process)
+
+
 def test_applied_rejects_an_uncheckpointed_completion_flag(application):
     store, app, _, _ = application
     token = store.claim(app.pk)

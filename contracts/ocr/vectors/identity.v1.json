@@ -1,0 +1,495 @@
+{
+  "schema_id": "urn:sd6:ocr:definitions:v1",
+  "cases": [
+    {
+      "id": "canonical_uuid-canonical",
+      "definition": "canonical_uuid",
+      "instance": "12345678-1234-4234-9234-123456789abc",
+      "valid": true
+    },
+    {
+      "id": "canonical_uuid-null",
+      "definition": "canonical_uuid",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "canonical_uuid-uppercase",
+      "definition": "canonical_uuid",
+      "instance": "12345678-1234-4234-9234-123456789ABC",
+      "valid": false
+    },
+    {
+      "id": "request_id-canonical",
+      "definition": "request_id",
+      "instance": "12345678-1234-4234-9234-123456789abc",
+      "valid": true
+    },
+    {
+      "id": "request_id-null",
+      "definition": "request_id",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "request_id-uppercase",
+      "definition": "request_id",
+      "instance": "12345678-1234-4234-9234-123456789ABC",
+      "valid": false
+    },
+    {
+      "id": "event_id-canonical",
+      "definition": "event_id",
+      "instance": "12345678-1234-4234-9234-123456789abc",
+      "valid": true
+    },
+    {
+      "id": "event_id-null",
+      "definition": "event_id",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "event_id-uppercase",
+      "definition": "event_id",
+      "instance": "12345678-1234-4234-9234-123456789ABC",
+      "valid": false
+    },
+    {
+      "id": "correlation_id-canonical",
+      "definition": "correlation_id",
+      "instance": "12345678-1234-4234-9234-123456789abc",
+      "valid": true
+    },
+    {
+      "id": "correlation_id-null",
+      "definition": "correlation_id",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "correlation_id-uppercase",
+      "definition": "correlation_id",
+      "instance": "12345678-1234-4234-9234-123456789ABC",
+      "valid": false
+    },
+    {
+      "id": "causation_id-canonical",
+      "definition": "causation_id",
+      "instance": "12345678-1234-4234-9234-123456789abc",
+      "valid": true
+    },
+    {
+      "id": "causation_id-null",
+      "definition": "causation_id",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "causation_id-uppercase",
+      "definition": "causation_id",
+      "instance": "12345678-1234-4234-9234-123456789ABC",
+      "valid": false
+    },
+    {
+      "id": "uuid-nil",
+      "definition": "canonical_uuid",
+      "instance": "00000000-0000-0000-0000-000000000000",
+      "valid": true
+    },
+    {
+      "id": "uuid-missing-hyphens",
+      "definition": "canonical_uuid",
+      "instance": "12345678123442349234123456789abc",
+      "valid": false
+    },
+    {
+      "id": "uuid-leading-space",
+      "definition": "canonical_uuid",
+      "instance": " 12345678-1234-4234-9234-123456789abc",
+      "valid": false
+    },
+    {
+      "id": "uuid-trailing-newline",
+      "definition": "canonical_uuid",
+      "instance": "12345678-1234-4234-9234-123456789abc\n",
+      "valid": false
+    },
+    {
+      "id": "uuid-wrong-length",
+      "definition": "canonical_uuid",
+      "instance": "12345678-1234-4234-9234-123456789abc0",
+      "valid": false
+    },
+    {
+      "id": "uuid-nonhex",
+      "definition": "canonical_uuid",
+      "instance": "g2345678-1234-4234-9234-123456789abc",
+      "valid": false
+    },
+    {
+      "id": "uuid-number",
+      "definition": "canonical_uuid",
+      "instance": 12,
+      "valid": false
+    },
+    {
+      "id": "uuid-empty",
+      "definition": "canonical_uuid",
+      "instance": "",
+      "valid": false
+    },
+    {
+      "id": "generation-one",
+      "definition": "attempt_generation",
+      "instance": 1,
+      "valid": true
+    },
+    {
+      "id": "generation-max",
+      "definition": "attempt_generation",
+      "instance": 9007199254740991,
+      "valid": true
+    },
+    {
+      "id": "generation-integral-number",
+      "definition": "attempt_generation",
+      "instance": 1.0,
+      "valid": true
+    },
+    {
+      "id": "generation-zero",
+      "definition": "attempt_generation",
+      "instance": 0,
+      "valid": false
+    },
+    {
+      "id": "generation-negative",
+      "definition": "attempt_generation",
+      "instance": -1,
+      "valid": false
+    },
+    {
+      "id": "generation-fraction",
+      "definition": "attempt_generation",
+      "instance": 1.5,
+      "valid": false
+    },
+    {
+      "id": "generation-too-large",
+      "definition": "attempt_generation",
+      "instance": 9007199254740992,
+      "valid": false
+    },
+    {
+      "id": "generation-boolean",
+      "definition": "attempt_generation",
+      "instance": true,
+      "valid": false
+    },
+    {
+      "id": "generation-string",
+      "definition": "attempt_generation",
+      "instance": "1",
+      "valid": false
+    },
+    {
+      "id": "generation-null",
+      "definition": "attempt_generation",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "digest-hex",
+      "definition": "sha256_digest",
+      "instance": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "valid": true
+    },
+    {
+      "id": "digest-zero",
+      "definition": "sha256_digest",
+      "instance": "0000000000000000000000000000000000000000000000000000000000000000",
+      "valid": true
+    },
+    {
+      "id": "digest-uppercase",
+      "definition": "sha256_digest",
+      "instance": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "valid": false
+    },
+    {
+      "id": "digest-short",
+      "definition": "sha256_digest",
+      "instance": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": false
+    },
+    {
+      "id": "digest-long",
+      "definition": "sha256_digest",
+      "instance": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": false
+    },
+    {
+      "id": "digest-nonhex",
+      "definition": "sha256_digest",
+      "instance": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+      "valid": false
+    },
+    {
+      "id": "digest-newline",
+      "definition": "sha256_digest",
+      "instance": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "valid": false
+    },
+    {
+      "id": "digest-null",
+      "definition": "sha256_digest",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "digest-number",
+      "definition": "sha256_digest",
+      "instance": 42,
+      "valid": false
+    },
+    {
+      "id": "checksum-valid",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": true
+    },
+    {
+      "id": "checksum-missing-algorithm",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-missing-role",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-missing-digest",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "role": "processing_input"
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-algorithm",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha1",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-role",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "role": "original",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-extra",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 1
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-null-digest",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": null
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-bad-digest",
+      "definition": "processing_input_checksum",
+      "instance": {
+        "algorithm": "sha256",
+        "role": "processing_input",
+        "digest": "a"
+      },
+      "valid": false
+    },
+    {
+      "id": "checksum-null",
+      "definition": "processing_input_checksum",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "checksum-array",
+      "definition": "processing_input_checksum",
+      "instance": [],
+      "valid": false
+    },
+    {
+      "id": "root-id-one",
+      "definition": "persisted_root_document_id",
+      "instance": "1",
+      "valid": true
+    },
+    {
+      "id": "root-id-large",
+      "definition": "persisted_root_document_id",
+      "instance": "123456789012345678901234567890",
+      "valid": true
+    },
+    {
+      "id": "root-id-zero",
+      "definition": "persisted_root_document_id",
+      "instance": "0",
+      "valid": false
+    },
+    {
+      "id": "root-id-leading-zero",
+      "definition": "persisted_root_document_id",
+      "instance": "01",
+      "valid": false
+    },
+    {
+      "id": "root-id-negative",
+      "definition": "persisted_root_document_id",
+      "instance": "-1",
+      "valid": false
+    },
+    {
+      "id": "root-id-decimal",
+      "definition": "persisted_root_document_id",
+      "instance": "1.0",
+      "valid": false
+    },
+    {
+      "id": "root-id-number",
+      "definition": "persisted_root_document_id",
+      "instance": 1,
+      "valid": false
+    },
+    {
+      "id": "root-id-null",
+      "definition": "persisted_root_document_id",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "root-id-intake",
+      "definition": "persisted_root_document_id",
+      "instance": "intake:12345678-1234-4234-9234-123456789abc",
+      "valid": false
+    },
+    {
+      "id": "root-id-newline",
+      "definition": "persisted_root_document_id",
+      "instance": "1\n",
+      "valid": false
+    },
+    {
+      "id": "root-id-space",
+      "definition": "persisted_root_document_id",
+      "instance": "1 ",
+      "valid": false
+    },
+    {
+      "id": "root-id-unicode",
+      "definition": "persisted_root_document_id",
+      "instance": "١",
+      "valid": false
+    },
+    {
+      "id": "root-version-one",
+      "definition": "persisted_root_document_version",
+      "instance": "row:1:index:root",
+      "valid": true
+    },
+    {
+      "id": "root-version-larger",
+      "definition": "persisted_root_document_version",
+      "instance": "row:42:index:root",
+      "valid": true
+    },
+    {
+      "id": "root-version-child",
+      "definition": "persisted_root_document_version",
+      "instance": "row:42:index:1",
+      "valid": false
+    },
+    {
+      "id": "root-version-zero",
+      "definition": "persisted_root_document_version",
+      "instance": "row:0:index:root",
+      "valid": false
+    },
+    {
+      "id": "root-version-leading-zero",
+      "definition": "persisted_root_document_version",
+      "instance": "row:01:index:root",
+      "valid": false
+    },
+    {
+      "id": "root-version-latest",
+      "definition": "persisted_root_document_version",
+      "instance": "latest",
+      "valid": false
+    },
+    {
+      "id": "root-version-null",
+      "definition": "persisted_root_document_version",
+      "instance": null,
+      "valid": false
+    },
+    {
+      "id": "root-version-number",
+      "definition": "persisted_root_document_version",
+      "instance": 1,
+      "valid": false
+    },
+    {
+      "id": "root-version-newline",
+      "definition": "persisted_root_document_version",
+      "instance": "row:1:index:root\n",
+      "valid": false
+    },
+    {
+      "id": "root-version-space",
+      "definition": "persisted_root_document_version",
+      "instance": "row:1:index:root ",
+      "valid": false
+    },
+    {
+      "id": "root-version-prefix",
+      "definition": "persisted_root_document_version",
+      "instance": "xrow:1:index:root",
+      "valid": false
+    }
+  ]
+}
