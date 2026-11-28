@@ -3,6 +3,9 @@ from contextlib import closing
 from contextlib import contextmanager
 
 from cachalot.api import cachalot_disabled
+from django.contrib.contenttypes.models import ContentType
+from guardian.models import GroupObjectPermission
+from guardian.models import UserObjectPermission
 
 from documents.models import Document
 from documents.search_projection.contracts import positive_int64
@@ -54,9 +57,31 @@ def build_projection(root_id: int, revision: int, *, using: str = "default") -> 
         value = instance.value_for_search
         if value is not None:
             custom_fields.append({"name": instance.field.name, "value": value})
+    content_type = ContentType.objects.db_manager(using).get_for_model(Document)
+    grants = {
+        "content_type_id": content_type.pk,
+        "permission__content_type_id": content_type.pk,
+        "permission__codename": "view_document",
+        "object_pk": str(root.pk),
+    }
     payload = {
         "rootDocumentId": root.pk,
         "revision": revision,
+        "ownerId": root.owner_id,
+        "viewerUserIds": sorted(
+            set(
+                UserObjectPermission.objects.using(using)
+                .filter(**grants)
+                .values_list("user_id", flat=True),
+            ),
+        ),
+        "viewerGroupIds": sorted(
+            set(
+                GroupObjectPermission.objects.using(using)
+                .filter(**grants)
+                .values_list("group_id", flat=True),
+            ),
+        ),
         "effectiveContentVersionId": latest["id"] if latest else None,
         "effectiveContentVersionIndex": latest["version_index"] if latest else None,
         "effectiveContent": latest["content"] if latest else root.content,

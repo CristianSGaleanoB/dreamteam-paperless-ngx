@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 
+from django.conf import settings
 from django.core.management.base import CommandError
 from django_softdelete.managers import DeletedManager
 from django_softdelete.managers import DeletedQuerySet
@@ -70,6 +71,17 @@ def document_method(function):
         """
         if not coordination_enabled():
             return function(instance, *args, **kwargs)
+        if (
+            settings.SEARCH_PROJECTION_ENABLED
+            and function.__name__ == "save"
+            and instance.pk is None
+            and instance.root_document_id is None
+            and _current.get() is None
+        ):
+            # Reserve OCR ownership before the creation transaction; relocation
+            # binds its newly assigned identity using the existing intake protocol.
+            with legacy_intake_scope():
+                return function(instance, *args, **kwargs)
         ids = [pk for pk in (instance.pk, instance.root_document_id) if pk is not None]
         with writer_scope(ids, kind="document-" + function.__name__):
             return function(instance, *args, **kwargs)

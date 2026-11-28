@@ -539,6 +539,17 @@ EMAIL_ALLOW_INTERNAL_HOSTS = get_bool_from_env(
 ###############################################################################
 
 DATABASES = parse_db_settings(DATA_DIR)
+SEARCH_PROJECTION_ENABLED = get_bool_from_env(
+    "PAPERLESS_SEARCH_PROJECTION_ENABLED",
+    "no",
+)
+if SEARCH_PROJECTION_ENABLED:
+    if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
+        raise ImproperlyConfigured("Search projection capture requires PostgreSQL")
+    from django.db.backends.postgresql.psycopg_any import IsolationLevel
+
+    DATABASES["default"]["ENGINE"] = "documents.search_projection.postgresql"
+    DATABASES["default"]["OPTIONS"]["isolation_level"] = IsolationLevel.READ_COMMITTED
 
 if os.getenv("PAPERLESS_DBENGINE") == "mariadb":
     # Silence Django error on old MariaDB versions.

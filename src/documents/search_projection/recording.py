@@ -1,8 +1,10 @@
+import json
 from collections.abc import Iterable
 from contextlib import contextmanager
 from uuid import UUID
 from uuid import uuid4
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -34,6 +36,10 @@ def record_changes(
     correlation_id: UUID | None = None,
 ):
     """Lock all affected identities, yield to the mutation, then append final events."""
+    if settings.SEARCH_PROJECTION_ENABLED:
+        raise RuntimeError(
+            "Explicit recording requires automatic capture to be disabled",
+        )
     upserts = {positive_int64(pk) for pk in upserts}
     deletes = {positive_int64(pk) for pk in deletes}
     if upserts & deletes or not (upserts or deletes):
@@ -57,30 +63,38 @@ def record_changes(
                 raise ValueError("Unknown Search root for deletion")
         yield
         for pk in roots:
-            head = (
-                events.filter(root_id=pk)
-                .order_by("-revision")
-                .values_list("revision", flat=True)
-                .first()
-            )
-            revision = positive_int64((head or 0) + 1)
             deleted = pk in deletes
             if deleted and eligible.filter(pk=pk).exists():
                 raise ValueError("Search root is still eligible")
-            payload = None if deleted else build_projection(pk, revision, using=using)
-            event_id = uuid4()
-            envelope = build_envelope(
-                pk,
-                revision,
-                payload=payload,
-                event_id=event_id,
-                correlation_id=correlation,
-                occurred_at=timezone.now(),
-            )
-            events.create(
-                root_id=pk,
-                revision=revision,
-                deleted=deleted,
-                event_id=event_id,
-                envelope=envelope,
-            )
+            append_event(pk, deleted=deleted, using=using, correlation=correlation)
+
+
+def append_event(pk, *, deleted, using, correlation, skip_unchanged=False):
+    """Caller owns the ledger row lock and the authoritative transaction."""
+    events = SearchProjectionEvent.objects.using(using)
+    head = events.filter(root_id=pk).order_by("-revision").first()
+    if skip_unchanged and deleted and head and head.deleted:
+        return
+    revision = positive_int64((head.revision if head else 0) + 1)
+    payload = None if deleted else build_projection(pk, revision, using=using)
+    if skip_unchanged and payload is not None and head and not head.deleted:
+        previous = json.loads(bytes(head.envelope))["payload"]
+        previous["revision"] = revision
+        if previous == payload:
+            return
+    event_id = uuid4()
+    envelope = build_envelope(
+        pk,
+        revision,
+        payload=payload,
+        event_id=event_id,
+        correlation_id=correlation,
+        occurred_at=timezone.now(),
+    )
+    events.create(
+        root_id=pk,
+        revision=revision,
+        deleted=deleted,
+        event_id=event_id,
+        envelope=envelope,
+    )

@@ -35,6 +35,7 @@ from documents.ocr_writer_hooks import DocumentManager
 from documents.ocr_writer_hooks import GlobalDocumentManager
 from documents.ocr_writer_hooks import document_method
 from documents.parsers import get_default_file_extension
+from documents.search_projection.boundaries import document_transaction
 
 # Coordination records stay in Django and are distinct from service-owned job
 # state. Re-exporting them here preserves the existing model discovery surface.
@@ -388,6 +389,7 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         return res
 
     @document_method
+    @document_transaction
     def save(self, *args, **kwargs):
         return super().save(*args, **kwargs)
 
@@ -552,14 +554,17 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         self.tags.add(*tags_to_add)
 
     @document_method
+    @document_transaction
     def hard_delete(self, *args, **kwargs):
         return super().hard_delete(*args, **kwargs)
 
     @document_method
+    @document_transaction
     def restore(self, *args, **kwargs):
         return super().restore(*args, **kwargs)
 
     @document_method
+    @document_transaction
     def delete(
         self,
         *args,

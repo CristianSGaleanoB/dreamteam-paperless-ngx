@@ -6,16 +6,19 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+from django.db import transaction
 
 from documents.models import Document
-from documents.search_projection.recording import record_changes
 from documents.search_projection.recording import stored_envelope
+from documents.tests.test_search_lifecycle import (
+    capture as capture,  # noqa: PLC0414 -- re-export pytest fixture
+)
 
-CONTRACT_REVISION = "8b6b20aa1a56888b88ba063e82657d200f1ff2bd"
+CONTRACT_REVISION = "188cc0ed16feafdcc42b47038de333550c6c0256"
 
 
-@pytest.mark.django_db
-def test_pinned_contract_and_dotnet_consumer(tmp_path):
+@pytest.mark.django_db(transaction=True)
+def test_pinned_contract_and_dotnet_consumer(tmp_path, capture):
     checkout = os.environ.get("SEARCH_SERVICE_CHECKOUT")
     if not checkout:
         pytest.skip("Set SEARCH_SERVICE_CHECKOUT to verify the .NET consumer")
@@ -32,11 +35,10 @@ def test_pinned_contract_and_dotnet_consumer(tmp_path):
             (packaged / name).read_bytes() == pinned == (search / source).read_bytes()
         )
 
-    with record_changes(upserts=[42]):
+    with transaction.atomic():
         root = Document.objects.create(pk=42, title="Cafe\u0301 明細", page_count=0)
         Document.objects.create(root_document=root, content="", version_index=0)
-    with record_changes(deletes=[42]):
-        root.delete()
+    root.delete()
     for revision in (1, 2):
         (tmp_path / f"{revision}.json").write_bytes(stored_envelope(42, revision))
 

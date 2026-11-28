@@ -76,6 +76,9 @@ def test_complete_root_projection(regular_user):
     expected = {
         "rootDocumentId": root.pk,
         "revision": 2,
+        "ownerId": regular_user.pk,
+        "viewerUserIds": [],
+        "viewerGroupIds": [],
         "title": "Cafe\u0301 原本",
         "effectiveContent": "",
         "effectiveContentVersionId": None,

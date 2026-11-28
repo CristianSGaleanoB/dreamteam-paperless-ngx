@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/contracts/search/v1/search-document.v1.schema.json",
   "title": "SearchDocument v1 — review draft",
-  "description": "Full replacement snapshot of a root document; all fields are required. example.invalid is a schema identifier, not a network endpoint.",
+  "description": "Full replacement snapshot of a root document. All fields are required except the permission fields ownerId, viewerUserIds and viewerGroupIds, which are sent together or not at all. example.invalid is a schema identifier, not a network endpoint.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -176,6 +176,52 @@
       "maxLength": 32,
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?([Zz]|[+-][0-9]{2}:[0-9]{2})$",
       "description": "RFC 3339 instant with at most six fractional digits, normalized and validated within UTC years 0001–9999."
+    },
+    "ownerId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/paperlessId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Paperless user who owns the root, or null if it has no owner and is therefore visible to everyone. Only narrows suggestions; Paperless decides visibility. Any permission change needs a higher revision."
+    },
+    "viewerUserIds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/paperlessId"
+      },
+      "description": "Paperless users granted view access to the root."
+    },
+    "viewerGroupIds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/paperlessId"
+      },
+      "description": "Paperless groups granted view access to the root."
+    }
+  },
+  "dependentRequired": {
+    "ownerId": [
+      "viewerUserIds",
+      "viewerGroupIds"
+    ],
+    "viewerUserIds": [
+      "ownerId",
+      "viewerGroupIds"
+    ],
+    "viewerGroupIds": [
+      "ownerId",
+      "viewerUserIds"
+    ]
+  },
+  "$defs": {
+    "paperlessId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
     }
   },
   "required": [
