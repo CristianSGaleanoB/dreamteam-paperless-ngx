@@ -6,13 +6,13 @@ namespace PaperlessAcl.Tests.Integration;
 /// </summary>
 public sealed class RequiresS3FactAttribute : FactAttribute
 {
-    public RequiresS3FactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PAPERLESS_ACL_TEST_S3_BUCKET")))
-        {
-            Skip = "No PAPERLESS_ACL_TEST_S3_BUCKET: skipping the S3 integration.";
-        }
-    }
+  public RequiresS3FactAttribute()
+  {
+	if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PAPERLESS_ACL_TEST_S3_BUCKET")))
+	{
+	  Skip = "No PAPERLESS_ACL_TEST_S3_BUCKET: skipping the S3 integration.";
+	}
+  }
 }
 
 /// <summary>
@@ -21,11 +21,11 @@ public sealed class RequiresS3FactAttribute : FactAttribute
 /// </summary>
 public sealed class RequiresRedisFactAttribute : FactAttribute
 {
-    public RequiresRedisFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PAPERLESS_ACL_TEST_REDIS")))
-        {
-            Skip = "No PAPERLESS_ACL_TEST_REDIS: skipping the Valkey integration.";
-        }
-    }
+  public RequiresRedisFactAttribute()
+  {
+	if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PAPERLESS_ACL_TEST_REDIS")))
+	{
+	  Skip = "No PAPERLESS_ACL_TEST_REDIS: skipping the Valkey integration.";
+	}
+  }
 }

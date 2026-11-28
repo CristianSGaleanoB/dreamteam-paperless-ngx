@@ -10,7 +10,7 @@ namespace PaperlessAcl.Ocr.Comparison;
 /// <param name="Text">Held legacy reference text descriptor used for receipt-bound comparison.</param>
 /// <param name="Archive">Optional produced PDF bytes; null denotes no archive.</param>
 public sealed record OcrLegacyReference(string InputDigest, string OptionsDigest, string EngineManifestDigest,
-    JsonElement Text, JsonElement Archive);
+	JsonElement Text, JsonElement Archive);
 /// <summary>Compare-only receipt, remote outcome and legacy reference evidence.</summary>
 /// <param name="Version">Connector or comparison protocol revision.</param>
 /// <param name="Intent">Django-owned stable intent carried unchanged across calls.</param>
@@ -18,7 +18,7 @@ public sealed record OcrLegacyReference(string InputDigest, string OptionsDigest
 /// <param name="Outcome">Retained terminal envelope or configured historical mock outcome.</param>
 /// <param name="Reference">Held legacy comparison reference bound to the same input/options.</param>
 public sealed record OcrComparisonRequest(int Version, OcrIntent Intent, OcrCommittedReceipt Receipt,
-    string Outcome, OcrLegacyReference Reference);
+	string Outcome, OcrLegacyReference Reference);
 /// <summary>One named evidence check and its scoped comparison classification.</summary>
 /// <param name="Name">Named comparison evidence check.</param>
 /// <param name="Classification">Scoped exact, semantic, deviation or not_verified classification.</param>
@@ -37,9 +37,9 @@ public sealed record OcrComparisonCheck(string Name, string Classification);
 /// <param name="Classification">Scoped exact, semantic, deviation or not_verified classification.</param>
 /// <param name="Checks">Individual checked evidence classifications.</param>
 public sealed record OcrComparisonReport(int Version, string RuleId, string RequestId, long ReceiptId,
-    string ReceiptDigest, string ReferenceDigest, string ProfileDigest, string OptionsDigest,
-    string ServiceEngineDigest, string ReferenceEngineDigest, string Classification,
-    IReadOnlyList<OcrComparisonCheck> Checks);
+	string ReceiptDigest, string ReferenceDigest, string ProfileDigest, string OptionsDigest,
+	string ServiceEngineDigest, string ReferenceEngineDigest, string Classification,
+	IReadOnlyList<OcrComparisonCheck> Checks);
 /// <summary>Read-only PDF structural validity, page count and extracted diagnostic text.</summary>
 /// <param name="Valid">Whether PDF diagnostic validation succeeded.</param>
 /// <param name="Pages">Structurally inspected PDF page count.</param>
@@ -49,21 +49,21 @@ public sealed record ComparisonPdf(bool Valid, int Pages, string Text);
 /// <summary>Read-only held-artifact boundary for comparison evidence.</summary>
 public interface IComparisonArtifacts
 {
-    /// <summary>Returns held artifact bytes for the exact intent, descriptor and role.</summary>
-    /// <param name="intent">Django-owned stable context, options and held input reference.</param>
-    /// <param name="descriptor">Digest-bound artifact descriptor to validate against stored bytes.</param>
-    /// <param name="role">Artifact role allowed by this boundary.</param>
-    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
-    /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
-    Task<byte[]> ReadAsync(OcrIntent intent, JsonElement descriptor, string role, CancellationToken ct);
+  /// <summary>Returns held artifact bytes for the exact intent, descriptor and role.</summary>
+  /// <param name="intent">Django-owned stable context, options and held input reference.</param>
+  /// <param name="descriptor">Digest-bound artifact descriptor to validate against stored bytes.</param>
+  /// <param name="role">Artifact role allowed by this boundary.</param>
+  /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+  /// <returns>A task yielding the exact bounded artifact, rendition or checkpoint bytes produced or verified by this boundary.</returns>
+  Task<byte[]> ReadAsync(OcrIntent intent, JsonElement descriptor, string role, CancellationToken ct);
 }
 
 /// <summary>Bounded read-only PDF inspection used only for synthetic comparison.</summary>
 public interface IComparisonPdfInspector
 {
-    /// <summary>Inspects supplied PDF bytes under finite diagnostic limits without performing OCR.</summary>
-    /// <param name="pdf">Held candidate or reference PDF bytes for read-only structural/text inspection.</param>
-    /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
-    /// <returns>A task yielding read-only structural validity, page count and diagnostic text.</returns>
-    Task<ComparisonPdf> InspectAsync(byte[] pdf, CancellationToken ct);
+  /// <summary>Inspects supplied PDF bytes under finite diagnostic limits without performing OCR.</summary>
+  /// <param name="pdf">Held candidate or reference PDF bytes for read-only structural/text inspection.</param>
+  /// <param name="ct">Cooperative cancellation for this operation and its delegated I/O.</param>
+  /// <returns>A task yielding read-only structural validity, page count and diagnostic text.</returns>
+  Task<ComparisonPdf> InspectAsync(byte[] pdf, CancellationToken ct);
 }

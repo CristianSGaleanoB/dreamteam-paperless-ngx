@@ -10,12 +10,12 @@ namespace PaperlessAcl.Ocr.Models.Contract;
 /// <param name="RemoteOcr">Historical v1 remote-recognition option marker.</param>
 /// <param name="Dpi">Historical source DPI option.</param>
 public sealed record OcrOptionsSnapshot(
-    string Language,
-    string Mode,
-    string OutputType,
-    bool ProduceArchive,
-    bool RemoteOcr,
-    int Dpi);
+	string Language,
+	string Mode,
+	string OutputType,
+	bool ProduceArchive,
+	bool RemoteOcr,
+	int Dpi);
 
 /// <summary>
 /// Payload of ocr.document-received.v1, published by the ACL.
@@ -28,13 +28,13 @@ public sealed record OcrOptionsSnapshot(
 /// <param name="Options">Historical normalized OCR option snapshot.</param>
 /// <param name="DeadlineSeconds">Retained finite execution budget, in seconds.</param>
 public sealed record DocumentReceivedPayload(
-    string Trigger,
-    string ObjectKey,
-    string MimeType,
-    string Checksum,
-    long SizeBytes,
-    OcrOptionsSnapshot Options,
-    int DeadlineSeconds = 120);
+	string Trigger,
+	string ObjectKey,
+	string MimeType,
+	string Checksum,
+	long SizeBytes,
+	OcrOptionsSnapshot Options,
+	int DeadlineSeconds = 120);
 
 /// <summary>
 /// Payload of ocr.completed.v1, published by the OCR microservice.
@@ -49,12 +49,12 @@ public sealed record DocumentReceivedPayload(
 /// <param name="FailureReason">Historical failure diagnostic detail.</param>
 /// <param name="Retryable">Terminal retry recommendation; not authority to replay locally.</param>
 public sealed record OcrCompletedPayload(
-    string Outcome,
-    string? ExtractedText,
-    string? ArchiveObjectKey,
-    string? ArchiveChecksum,
-    int PageCount,
-    double ProcessingDurationSeconds,
-    string EngineUsed,
-    string? FailureReason = null,
-    bool Retryable = false);
+	string Outcome,
+	string? ExtractedText,
+	string? ArchiveObjectKey,
+	string? ArchiveChecksum,
+	int PageCount,
+	double ProcessingDurationSeconds,
+	string EngineUsed,
+	string? FailureReason = null,
+	bool Retryable = false);

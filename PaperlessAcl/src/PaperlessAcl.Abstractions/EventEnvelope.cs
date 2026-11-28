@@ -13,11 +13,11 @@ namespace PaperlessAcl.Abstractions;
 /// <param name="Payload">Historical typed event body.</param>
 /// <typeparam name="T">Type of the historical event payload.</typeparam>
 public sealed record EventEnvelope<T>(
-    Guid EventId,
-    string EventType,
-    string SchemaVersion,
-    Guid JobId,
-    Guid CorrelationId,
-    string Traceparent,
-    DateTimeOffset OccurredAt,
-    T Payload);
+	Guid EventId,
+	string EventType,
+	string SchemaVersion,
+	Guid JobId,
+	Guid CorrelationId,
+	string Traceparent,
+	DateTimeOffset OccurredAt,
+	T Payload);
