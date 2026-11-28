@@ -64,7 +64,7 @@ carry no viewer; the session already holds it.
 Each suggestion in the response carries `documentCount`, an Int64 of at least 1:
 
 ```json
-{"term": "invoice", "termToken": "opaque", "documentCount": 4}
+{ "term": "invoice", "termToken": "opaque", "documentCount": 4 }
 ```
 
 A Search response without it, or with a smaller value, is a 500 `INTERNAL_ERROR`.
