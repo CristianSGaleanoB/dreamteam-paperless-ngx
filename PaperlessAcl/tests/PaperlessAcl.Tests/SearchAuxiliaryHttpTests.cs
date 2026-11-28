@@ -12,6 +12,45 @@ public sealed class SearchAuxiliaryHttpTests
     private const string Support = """{"rootDocumentIds":[42,9223372036854775807],"hasMore":true,"nextCursor":" next /+= "}""";
     private const string Highlights = """{"hits":[{"rootDocumentId":9223372036854775807,"highlights":{"content":"","notes":"<em>invoice</em>"}},{"rootDocumentId":42,"highlights":{}}]}""";
 
+    [Fact]
+    public async Task LargeSessionTokenSurvivesHttpAdapterAndBothFollowUpOperations()
+    {
+        var token = new string('s', 32768);
+        var response = JsonNode.Parse(Suggestions)!;
+        response["sessionToken"] = token;
+        using var firstHandler = ValidHandler("/api/v1/search/suggestions",
+            """{"prefix":"invo","limit":10,"viewer":{"userId":3,"groupIds":[7]}}""", response.ToJsonString());
+        using var firstClient = Client(firstHandler);
+        var first = await new SearchHttpAdapter(firstClient).SuggestTermsAsync(new("invo", 10, new(3, [7])), Correlation);
+        Assert.True(first.IsSuccess);
+        var page = Assert.IsType<SuggestTermsResponse>(first.Value);
+        Assert.Equal(token, page.SessionToken);
+        Assert.Equal(2, page.Suggestions[0].DocumentCount);
+        Assert.True(page.HasMore);
+        Assert.Equal(" next /+= ", page.NextCursor);
+
+        var expected = JsonNode.Parse("""{"prefix":"invo","limit":10,"viewer":{"userId":3,"groupIds":[7]},"sessionToken":"","cursor":" next /+= "}""")!;
+        expected["sessionToken"] = page.SessionToken;
+        using var nextHandler = ValidHandler("/api/v1/search/suggestions", expected.ToJsonString(), response.ToJsonString());
+        using var nextClient = Client(nextHandler);
+        var next = await new SearchHttpAdapter(nextClient).SuggestTermsAsync(
+            new("invo", 10, new(3, [7]), page.SessionToken, page.NextCursor), Correlation);
+        Assert.True(next.IsSuccess);
+        Assert.Equal(token, Assert.IsType<SuggestTermsResponse>(next.Value).SessionToken);
+
+        expected = JsonNode.Parse("""{"sessionToken":"","termToken":" token /+= ","limit":10,"cursor":" next /+= "}""")!;
+        expected["sessionToken"] = page.SessionToken;
+        using var supportHandler = ValidHandler("/api/v1/search/suggestions/supporting-documents", expected.ToJsonString(), Support);
+        using var supportClient = Client(supportHandler);
+        var support = await new SearchHttpAdapter(supportClient).GetSuggestionSupportAsync(
+            new(page.SessionToken, page.Suggestions[0].TermToken, 10, page.NextCursor), Correlation);
+        Assert.True(support.IsSuccess);
+        Assert.Equal(" next /+= ", Assert.IsType<SuggestionSupportResponse>(support.Value).NextCursor);
+        Assert.Equal(1, firstHandler.Calls);
+        Assert.Equal(1, nextHandler.Calls);
+        Assert.Equal(1, supportHandler.Calls);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

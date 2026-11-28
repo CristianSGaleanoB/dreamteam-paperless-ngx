@@ -111,7 +111,7 @@ public sealed record SuggestTermsRequest
         SearchRequestValidation.Text(prefix, nameof(prefix));
         SearchRequestValidation.Limit(limit);
         ArgumentNullException.ThrowIfNull(viewer);
-        SearchRequestValidation.OptionalToken(sessionToken, nameof(sessionToken));
+        if (sessionToken is not null) SearchRequestValidation.SessionToken(sessionToken, nameof(sessionToken));
         SearchRequestValidation.OptionalToken(cursor, nameof(cursor));
         if ((sessionToken is null) != (cursor is null))
             throw new ArgumentException("Continuation requires both sessionToken and cursor.");
@@ -141,7 +141,7 @@ public sealed record SuggestionSupportRequest
 
     public SuggestionSupportRequest(string sessionToken, string termToken, int limit, string? cursor = null)
     {
-        SearchRequestValidation.Token(sessionToken, nameof(sessionToken));
+        SearchRequestValidation.SessionToken(sessionToken, nameof(sessionToken));
         SearchRequestValidation.Token(termToken, nameof(termToken));
         SearchRequestValidation.Limit(limit);
         SearchRequestValidation.OptionalToken(cursor, nameof(cursor));

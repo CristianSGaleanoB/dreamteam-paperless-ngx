@@ -40,6 +40,8 @@ internal static partial class SearchJson
         return text;
     }
 
+    private static string SessionToken(JsonElement value) => Text(value, 1, 32768);
+
     private static string Token(JsonElement value) => Text(value, 1, 4096);
 
     private static (bool HasMore, string? NextCursor) Page(JsonElement value)

@@ -23,6 +23,13 @@ internal static class SearchRequestValidation
         if (value!.Length == 0) throw new ArgumentException("Token cannot be empty.", name);
     }
 
+    internal static void SessionToken(string? value, string name)
+    {
+        ArgumentNullException.ThrowIfNull(value, name);
+        if (value.Length == 0 || value.EnumerateRunes().Count() > 32768)
+            throw new ArgumentException("Session token length must be between 1 and 32768 Unicode code points.", name);
+    }
+
     internal static void OptionalToken(string? value, string name)
     {
         if (value is not null) Token(value, name);

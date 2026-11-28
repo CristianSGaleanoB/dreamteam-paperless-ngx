@@ -37,13 +37,13 @@ internal static partial class SearchJson
   {
 	Object(root, "prefix", "limit", "viewer", "sessionToken", "cursor");
 	return new SuggestTermsRequest(Text(Required(root, "prefix")), ReadLimit(root),
-		ReadViewer(Required(root, "viewer")), OptionalToken(root, "sessionToken"), OptionalToken(root, "cursor"));
+		ReadViewer(Required(root, "viewer")), root.TryGetProperty("sessionToken", out var session) ? SessionToken(session) : null, OptionalToken(root, "cursor"));
   });
 
   internal static SuggestionSupportRequest ReadSupportRequest(string json) => ReadRequest(json, root =>
   {
 	Object(root, "sessionToken", "termToken", "limit", "cursor");
-	return new SuggestionSupportRequest(Token(Required(root, "sessionToken")), Token(Required(root, "termToken")),
+	return new SuggestionSupportRequest(SessionToken(Required(root, "sessionToken")), Token(Required(root, "termToken")),
 		ReadLimit(root), OptionalToken(root, "cursor"));
   });
 

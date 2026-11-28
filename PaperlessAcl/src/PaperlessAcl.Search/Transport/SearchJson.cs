@@ -146,7 +146,7 @@ internal static partial class SearchJson
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         Object(root, "sessionToken", "expiresAt", "suggestions", "hasMore", "nextCursor");
-        var session = Token(Required(root, "sessionToken"));
+        var session = SessionToken(Required(root, "sessionToken"));
         var expires = Timestamp(Required(root, "expiresAt"));
         var suggestions = Array(root, "suggestions", item =>
         {

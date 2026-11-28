@@ -270,18 +270,46 @@ public sealed class SearchJsonTests
         var node = JsonNode.Parse(Suggestions)!;
         node["sessionToken"] = token;
         Assert.Equal(token, SearchJson.ReadSuggestions(node.ToJsonString()).SessionToken);
-        foreach (var invalid in new[] { "", token + "a" })
+        foreach (var invalid in new[] { "", string.Concat(Enumerable.Repeat("\U00010400", 32768)) + "a" })
         {
             node = JsonNode.Parse(Suggestions)!;
             node["sessionToken"] = invalid;
             Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSuggestions(node.ToJsonString()));
-            node = JsonNode.Parse(Suggestions)!;
-            node["suggestions"]![0]!["termToken"] = invalid;
-            Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSuggestions(node.ToJsonString()));
         }
+        node = JsonNode.Parse(Suggestions)!;
+        node["suggestions"]![0]!["termToken"] = token + "a";
+        Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSuggestions(node.ToJsonString()));
         node = JsonNode.Parse(Suggestions)!;
         node["suggestions"]![0]!["term"] = "";
         Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSuggestions(node.ToJsonString()));
+    }
+
+    [Theory]
+    [InlineData(4097)]
+    [InlineData(32768)]
+    public void SessionTokensArePreservedAcrossRequestAndResponse(int length)
+    {
+        var token = new string('s', length);
+        var viewer = SearchViewer.Unrestricted;
+        var suggest = new SuggestTermsRequest("in", 1, viewer, token, "cursor");
+        var support = new SuggestionSupportRequest(token, "term", 1, "cursor");
+        Assert.Equal(token, SearchJson.ReadSuggestTermsRequest(SearchJson.Serialize(suggest)).SessionToken);
+        Assert.Equal(token, SearchJson.ReadSupportRequest(SearchJson.Serialize(support)).SessionToken);
+        var response = JsonNode.Parse(Suggestions)!;
+        response["sessionToken"] = token;
+        Assert.Equal(token, SearchJson.ReadSuggestions(response.ToJsonString()).SessionToken);
+        Assert.ThrowsAny<ArgumentException>(() => new SuggestTermsRequest("in", 1, viewer, token, new string('c', 4097)));
+        Assert.ThrowsAny<ArgumentException>(() => new SuggestionSupportRequest(token, new string('t', 4097), 1));
+    }
+
+    [Fact]
+    public void SessionTokenAboveMaximumIsRejected()
+    {
+        var token = new string('s', 32769);
+        Assert.ThrowsAny<ArgumentException>(() => new SuggestionSupportRequest(token, "term", 1));
+        var response = JsonNode.Parse(Suggestions)!;
+        response["sessionToken"] = token;
+        Assert.ThrowsAny<JsonException>(() => SearchJson.ReadSuggestions(response.ToJsonString()));
     }
 
     [Fact]
