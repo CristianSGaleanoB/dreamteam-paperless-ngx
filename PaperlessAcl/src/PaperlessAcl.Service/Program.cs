@@ -10,6 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 // intent/receipt identity and the signed event connector rather than the old request/wait path.
 var options = builder.Services.AddHistoricalOcr(builder.Configuration, builder.Environment);
 var processingEnabled = builder.Services.AddOcrConnectorAuthentication(builder.Configuration);
+var searchAuthenticationEnabled = builder.Services.AddSearchConnectorAuthentication(builder.Configuration);
 if (processingEnabled) builder.Services.AddOcrConnector(builder.Configuration);
 var azureAdministration = processingEnabled && builder.Configuration.GetValue<bool>("Acl:AzureAdministration:Enabled");
 if (azureAdministration) AzureConfigurationClient.Register(builder.Services, builder.Configuration);
@@ -24,6 +25,9 @@ app.Services.GetService<IStartupValidator>()?.Validate();
 if (processingEnabled)
 {
     _ = app.Services.GetRequiredService<PaperlessAcl.Ocr.Infrastructure.Events.OcrEventConnector>();
+}
+if (processingEnabled || searchAuthenticationEnabled)
+{
     app.UseAuthentication();
     app.UseAuthorization();
 }
