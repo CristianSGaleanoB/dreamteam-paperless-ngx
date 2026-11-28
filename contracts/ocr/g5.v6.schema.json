@@ -1,0 +1,645 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:g5:v6",
+  "title": "G5 independent cloud execution policy",
+  "$defs": {
+    "options": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "auto",
+            "redo",
+            "force",
+            "off"
+          ]
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(?![\\s\\S])"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "output_type": {
+          "enum": [
+            "pdf",
+            "pdfa",
+            "pdfa-1",
+            "pdfa-2",
+            "pdfa-3"
+          ]
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "clean": {
+          "enum": [
+            "none",
+            "clean",
+            "clean-final"
+          ]
+        },
+        "deskew": {
+          "type": "boolean"
+        },
+        "rotate": {
+          "type": "boolean"
+        },
+        "rotate_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 180
+        },
+        "image_dpi": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "max_image_pixels": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "color_conversion_strategy": {
+          "enum": [
+            "RGB",
+            "CMYK",
+            "LeaveColorUnchanged"
+          ]
+        },
+        "user_args": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "mode",
+        "languages",
+        "output_type",
+        "pages",
+        "clean",
+        "deskew",
+        "rotate",
+        "rotate_threshold",
+        "image_dpi",
+        "max_image_pixels",
+        "color_conversion_strategy",
+        "user_args"
+      ],
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "digest_algorithm": {
+          "const": "sha256-jcs/1"
+        },
+        "profile": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "const": "general-document"
+            },
+            "revision": {
+              "const": 3
+            },
+            "semantic_digest": {
+              "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+            }
+          },
+          "required": [
+            "id",
+            "revision",
+            "semantic_digest"
+          ],
+          "additionalProperties": false
+        },
+        "engine_manifest": {
+          "$ref": "urn:sd6:ocr:g5:v2#/$defs/snapshot/properties/engine_manifest"
+        },
+        "effective_options": {
+          "$ref": "#/$defs/options"
+        },
+        "required_outputs": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "const": true
+            },
+            "archive_intent": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text",
+            "archive_intent"
+          ],
+          "additionalProperties": false
+        },
+        "document_options": {
+          "$ref": "#/$defs/document_options"
+        },
+        "execution_policy": {
+          "$ref": "#/$defs/execution_policy"
+        }
+      },
+      "required": [
+        "digest_algorithm",
+        "profile",
+        "engine_manifest",
+        "effective_options",
+        "required_outputs",
+        "document_options",
+        "execution_policy"
+      ],
+      "additionalProperties": false
+    },
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "event_type": {},
+        "event_version": {
+          "const": 7
+        },
+        "schema_id": {
+          "const": "urn:sd6:ocr:g5:v6"
+        },
+        "event_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/event_id"
+        },
+        "request_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/request_id"
+        },
+        "correlation_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/correlation_id"
+        },
+        "causation_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/causation_id"
+        },
+        "producer": {},
+        "purpose": {
+          "enum": [
+            "compare",
+            "authoritative"
+          ]
+        },
+        "operation": {
+          "enum": [
+            "reprocess",
+            "ingest"
+          ]
+        },
+        "target": {
+          "oneOf": [
+            {
+              "$ref": "urn:sd6:ocr:event-common:v1#/$defs/persisted_root_target"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "document_id": {
+                  "type": "string",
+                  "pattern": "^intake:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])"
+                },
+                "document_version": {
+                  "const": "1"
+                }
+              },
+              "required": [
+                "document_id",
+                "document_version"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "attempt_generation": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/attempt_generation"
+        },
+        "checksum": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/processing_input_checksum"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "options_digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        },
+        "payload": {}
+      },
+      "required": [
+        "event_type",
+        "event_version",
+        "schema_id",
+        "event_id",
+        "request_id",
+        "correlation_id",
+        "producer",
+        "purpose",
+        "operation",
+        "target",
+        "attempt_generation",
+        "checksum",
+        "snapshot",
+        "options_digest",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+        },
+        "role": {
+          "enum": [
+            "processing_input",
+            "working_archive",
+            "text"
+          ]
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "role",
+        "media_type",
+        "byte_length",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "input_artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+        },
+        "role": {
+          "const": "processing_input"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "role",
+        "media_type",
+        "byte_length",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "archive_artifact": {
+      "$ref": "urn:sd6:ocr:g5:v2#/$defs/archive_artifact"
+    },
+    "text_artifact": {
+      "$ref": "urn:sd6:ocr:g5:v2#/$defs/text_artifact"
+    },
+    "request": {
+      "$ref": "#/$defs/envelope",
+      "properties": {
+        "event_type": {
+          "const": "DocumentReceived"
+        },
+        "producer": {
+          "const": "paperless-acl"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/input_artifact"
+            },
+            "deadline_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            }
+          },
+          "required": [
+            "input",
+            "deadline_seconds"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "completed": {
+      "$ref": "#/$defs/envelope",
+      "required": [
+        "causation_id"
+      ],
+      "properties": {
+        "event_type": {
+          "const": "OcrCompleted"
+        },
+        "producer": {
+          "const": "ocr-service"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "disposition": {
+              "const": "processing_succeeded"
+            },
+            "processor_kind": {
+              "enum": [
+                "ocr",
+                "extraction",
+                "conversion"
+              ]
+            },
+            "text": {
+              "$ref": "urn:sd6:ocr:g5:v2#/$defs/completed/properties/payload/properties/text"
+            },
+            "archive": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "present": {
+                      "const": true
+                    },
+                    "artifact": {
+                      "$ref": "#/$defs/archive_artifact"
+                    }
+                  },
+                  "required": [
+                    "present",
+                    "artifact"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "present": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "present"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "extraction": {
+              "$ref": "#/$defs/extraction"
+            }
+          },
+          "required": [
+            "disposition",
+            "processor_kind",
+            "text",
+            "archive",
+            "extraction"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "failed": {
+      "$ref": "#/$defs/envelope",
+      "required": [
+        "causation_id"
+      ],
+      "properties": {
+        "event_type": {
+          "const": "OcrFailed"
+        },
+        "producer": {
+          "const": "ocr-service"
+        },
+        "payload": {
+          "$ref": "urn:sd6:ocr:g5:v2#/$defs/failed/properties/payload"
+        }
+      }
+    },
+    "document_options": {
+      "type": "object",
+      "properties": {
+        "file_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\\\r\\n\\u0000]+(?![\\s\\S])"
+        },
+        "time_zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "mail_layout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "archive_policy": {
+          "enum": [
+            "auto",
+            "always",
+            "never",
+            "required",
+            "text-only"
+          ]
+        }
+      },
+      "required": [
+        "file_name",
+        "time_zone",
+        "mail_layout",
+        "archive_policy"
+      ],
+      "additionalProperties": false
+    },
+    "metadata_entry": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "namespace",
+        "prefix",
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "extraction": {
+      "type": "object",
+      "properties": {
+        "source_media_type": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metadata_entry"
+          },
+          "maxItems": 1024
+        },
+        "source_page_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "source_frame_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "rendition_page_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "canonical_page_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "method": {
+          "enum": [
+            "ocr",
+            "text_extraction",
+            "conversion",
+            "document_processing"
+          ]
+        },
+        "archive_metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metadata_entry"
+          },
+          "maxItems": 1024
+        },
+        "source_has_text": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source_media_type",
+        "date",
+        "metadata",
+        "source_page_count",
+        "source_frame_count",
+        "rendition_page_count",
+        "canonical_page_count",
+        "method",
+        "archive_metadata",
+        "source_has_text"
+      ],
+      "additionalProperties": false
+    },
+    "execution_policy": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "const": "azure-document-intelligence"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "manifest_digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "provider_id",
+        "revision",
+        "manifest_digest"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/completed"
+    },
+    {
+      "$ref": "#/$defs/failed"
+    }
+  ]
+}

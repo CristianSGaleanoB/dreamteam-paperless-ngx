@@ -1361,6 +1361,100 @@ be used with caution!
         This limit is designed to prevent denial of service from malicious files.
         It should only be raised or disabled in certain circumstances and with great care.
 
+### Search delegation {#search-delegation}
+
+Relative dates such as `created:today` are resolved by Search Service, so set its
+`SearchAuthentication__QueryTimeZone` to the same value as `PAPERLESS_TIME_ZONE`.
+
+Paperless can send search to the Search ACL instead of the local index: the
+text, title and advanced searches of the document list and their highlights,
+"more like this", bulk selections built from any of these, global search,
+autocomplete and the similar documents used for AI suggestions without an
+embedding backend. The local index is still maintained.
+
+The ACL only proposes. Paperless applies its own permissions and filters to
+every document it returns, and sends "more like this" only for a document the
+user may view. A highlight is only shown if the document still contains its text.
+
+For autocomplete, Paperless sends Search Service the user's ID and current group
+IDs, or that the user is a superuser, so that only words of documents the user
+may view are proposed, those in the most documents first. A word is only shown
+after Paperless has counted current visible supporting roots and sorted by their
+frequency and then alphabetically. The candidate universe is the Search snapshot,
+so changes not yet published may be absent. Search Service
+knows who may view a document as of its last publication: newly granted access
+adds words once the document is published again, revoked access applies at once,
+and a document published without this information adds none for users other than
+superusers.
+
+Autocomplete uses dedicated limits: `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_SECONDS`
+(default 5, range 0.1–30), `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_TERMS` (default
+200, range 1–10000), `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_CALLS` (default 250,
+range 1–10000), and `PAPERLESS_SEARCH_ACL_AUTOCOMPLETE_ROOTS` (default 10000,
+range 1–1000000). Exceeding a limit returns HTTP 503, not a partial ranking.
+Search must run the exact-ranking implementation on one participating shard.
+Paperless stops fetching support only when K verified frequencies strictly exceed
+the next indexed frequency, which bounds every remaining candidate. Ties require
+continued traversal. Paperless rechecks every examined term and supporting root
+against current database permissions and content with read caching disabled.
+Changes that invalidate the provisional counts or viewer cause a 503. Reads
+across the two systems are not atomic. Indexed permissions may affect the work
+performed and thus latency or budget failures. Deploy Search first and validate
+US-047/US-039 synchronization and workload costs before enabling delegation.
+These provisional defaults need workload testing. Deadline checks are cooperative
+and do not interrupt an individual database query or tokenization operation.
+
+There is no fallback: if the ACL or the identity provider fails, the search
+answers with HTTP 503. A query the user can fix, including one that matches more
+documents than the configured maximum, answers with HTTP 400. AI suggestions are
+instead made without similar documents.
+
+#### [`PAPERLESS_SEARCH_ACL_ENABLED=<bool>`](#PAPERLESS_SEARCH_ACL_ENABLED) {#PAPERLESS_SEARCH_ACL_ENABLED}
+
+: Enables the delegation. When enabled, the other `PAPERLESS_SEARCH_ACL_*`
+settings are validated at startup and an invalid value prevents Paperless from
+starting.
+
+    Defaults to false.
+
+#### [`PAPERLESS_SEARCH_ACL_URL=<url>`](#PAPERLESS_SEARCH_ACL_URL) {#PAPERLESS_SEARCH_ACL_URL}
+
+: Required when enabled. HTTPS base URL of the Search ACL. Paperless calls
+`<url>/api/v1/search/candidates`, `/highlights`, `/suggestions` and
+`/suggestions/supporting-documents`.
+
+#### [`PAPERLESS_SEARCH_ACL_AUTHORITY=<url>`](#PAPERLESS_SEARCH_ACL_AUTHORITY) {#PAPERLESS_SEARCH_ACL_AUTHORITY}
+
+: Required when enabled. HTTPS URL of the Keycloak realm. Paperless requests a
+client-credentials token from `<url>/protocol/openid-connect/token` as client
+`paperless-django-search` with scope `search.request`.
+
+#### [`PAPERLESS_SEARCH_ACL_SECRET_FILE=<path>`](#PAPERLESS_SEARCH_ACL_SECRET_FILE) {#PAPERLESS_SEARCH_ACL_SECRET_FILE}
+
+: Required when enabled. File holding the client secret of
+`paperless-django-search`.
+
+#### [`PAPERLESS_SEARCH_ACL_CA_FILE=<path>`](#PAPERLESS_SEARCH_ACL_CA_FILE) {#PAPERLESS_SEARCH_ACL_CA_FILE}
+
+: PEM file with the certificate authority used to verify both the ACL and the
+identity provider.
+
+    Defaults to unset (the system certificate authorities).
+
+#### [`PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS=<float>`](#PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS) {#PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS}
+
+: Network timeout of each request to the ACL or the identity provider, between
+0.1 and 30 seconds.
+
+    Defaults to 5.
+
+#### [`PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES=<int>`](#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES) {#PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES}
+
+: Largest number of documents a single search may return, between 1 and 1000000. Only documents the user may view count towards it. A search that
+exceeds the maximum fails; partial results are never returned. Each delegated call sequence that runs for about 30 seconds in total fails with HTTP 503; one slow response can add up to its own timeout.
+
+    Defaults to 10000.
+
 ## Document Consumption {#consume_config}
 
 #### [`PAPERLESS_CONSUMER_DISABLE`](#PAPERLESS_CONSUMER_DISABLE) {#PAPERLESS_CONSUMER_DISABLE}

@@ -1,0 +1,506 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:g5:v2",
+  "title": "G5 bounded contract v2; validation is not authorization or OCR equivalence",
+  "$defs": {
+    "options": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "force"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "const": "eng"
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "output_type": {
+          "const": "pdf"
+        },
+        "pages": {
+          "type": "null"
+        },
+        "clean": {
+          "const": "none"
+        },
+        "deskew": {
+          "const": false
+        },
+        "rotate": {
+          "const": false
+        },
+        "rotate_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "image_dpi": {
+          "type": "null"
+        },
+        "max_image_pixels": {
+          "type": "null"
+        },
+        "color_conversion_strategy": {
+          "const": "RGB"
+        },
+        "user_args": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "mode",
+        "languages",
+        "output_type",
+        "pages",
+        "clean",
+        "deskew",
+        "rotate",
+        "rotate_threshold",
+        "image_dpi",
+        "max_image_pixels",
+        "color_conversion_strategy",
+        "user_args"
+      ],
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "digest_algorithm": {
+          "const": "sha256-jcs/1"
+        },
+        "profile": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "const": "raster-pdf-force-eng"
+            },
+            "revision": {
+              "const": 1
+            },
+            "semantic_digest": {
+              "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+            }
+          },
+          "required": [
+            "id",
+            "revision",
+            "semantic_digest"
+          ],
+          "additionalProperties": false
+        },
+        "engine_manifest": {
+          "type": "object",
+          "properties": {
+            "algorithm": {
+              "const": "sha256"
+            },
+            "digest": {
+              "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+            }
+          },
+          "required": [
+            "algorithm",
+            "digest"
+          ],
+          "additionalProperties": false
+        },
+        "effective_options": {
+          "$ref": "#/$defs/options"
+        },
+        "required_outputs": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "const": true
+            },
+            "archive_intent": {
+              "const": true
+            }
+          },
+          "required": [
+            "text",
+            "archive_intent"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "digest_algorithm",
+        "profile",
+        "engine_manifest",
+        "effective_options",
+        "required_outputs"
+      ],
+      "additionalProperties": false
+    },
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "event_type": {},
+        "event_version": {
+          "const": 2
+        },
+        "schema_id": {
+          "const": "urn:sd6:ocr:g5:v2"
+        },
+        "event_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/event_id"
+        },
+        "request_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/request_id"
+        },
+        "correlation_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/correlation_id"
+        },
+        "causation_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/causation_id"
+        },
+        "producer": {},
+        "purpose": {
+          "enum": [
+            "compare",
+            "authoritative"
+          ]
+        },
+        "operation": {
+          "const": "reprocess"
+        },
+        "target": {
+          "$ref": "urn:sd6:ocr:event-common:v1#/$defs/persisted_root_target"
+        },
+        "attempt_generation": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/attempt_generation"
+        },
+        "checksum": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/processing_input_checksum"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "options_digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        },
+        "payload": {}
+      },
+      "required": [
+        "event_type",
+        "event_version",
+        "schema_id",
+        "event_id",
+        "request_id",
+        "correlation_id",
+        "producer",
+        "purpose",
+        "operation",
+        "target",
+        "attempt_generation",
+        "checksum",
+        "snapshot",
+        "options_digest",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+        },
+        "role": {
+          "enum": [
+            "processing_input",
+            "working_archive",
+            "text"
+          ]
+        },
+        "media_type": {
+          "enum": [
+            "application/pdf",
+            "text/plain"
+          ]
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "role",
+        "media_type",
+        "byte_length",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "input_artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+        },
+        "role": {
+          "const": "processing_input"
+        },
+        "media_type": {
+          "const": "application/pdf"
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10485760
+        },
+        "digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "role",
+        "media_type",
+        "byte_length",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "archive_artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+        },
+        "role": {
+          "const": "working_archive"
+        },
+        "media_type": {
+          "const": "application/pdf"
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "role",
+        "media_type",
+        "byte_length",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "text_artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/canonical_uuid"
+        },
+        "role": {
+          "const": "text"
+        },
+        "media_type": {
+          "const": "text/plain"
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "role",
+        "media_type",
+        "byte_length",
+        "digest"
+      ],
+      "additionalProperties": false
+    },
+    "request": {
+      "$ref": "#/$defs/envelope",
+      "properties": {
+        "event_type": {
+          "const": "DocumentReceived"
+        },
+        "producer": {
+          "const": "paperless-acl"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/input_artifact"
+            },
+            "deadline_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            }
+          },
+          "required": [
+            "input",
+            "deadline_seconds"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "completed": {
+      "$ref": "#/$defs/envelope",
+      "required": [
+        "causation_id"
+      ],
+      "properties": {
+        "event_type": {
+          "const": "OcrCompleted"
+        },
+        "producer": {
+          "const": "ocr-service"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "disposition": {
+              "const": "processing_succeeded"
+            },
+            "processor_kind": {
+              "const": "ocr"
+            },
+            "text": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "representation": {
+                      "const": "inline"
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 16000,
+                      "pattern": "^[^\\u0000]*(?![\\s\\S])"
+                    }
+                  },
+                  "required": [
+                    "representation",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "representation": {
+                      "const": "artifact"
+                    },
+                    "artifact": {
+                      "$ref": "#/$defs/text_artifact"
+                    }
+                  },
+                  "required": [
+                    "representation",
+                    "artifact"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "archive": {
+              "type": "object",
+              "properties": {
+                "present": {
+                  "const": true
+                },
+                "artifact": {
+                  "$ref": "#/$defs/archive_artifact"
+                }
+              },
+              "required": [
+                "present",
+                "artifact"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "disposition",
+            "processor_kind",
+            "text",
+            "archive"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "failed": {
+      "$ref": "#/$defs/envelope",
+      "required": [
+        "causation_id"
+      ],
+      "properties": {
+        "event_type": {
+          "const": "OcrFailed"
+        },
+        "producer": {
+          "const": "ocr-service"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "disposition": {
+              "const": "processing_failed"
+            },
+            "category": {
+              "enum": [
+                "invalid_input",
+                "unsupported_profile",
+                "processing_failed",
+                "deadline_exceeded",
+                "internal_failure"
+              ]
+            },
+            "safe_code": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}(?![\\s\\S])"
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "disposition",
+            "category",
+            "safe_code",
+            "retryable"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/completed"
+    },
+    {
+      "$ref": "#/$defs/failed"
+    }
+  ]
+}

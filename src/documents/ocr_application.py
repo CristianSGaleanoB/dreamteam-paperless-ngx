@@ -1,6 +1,15 @@
+"""Apply receipt-bound OCR results through the original Django reprocess continuation.
+
+Materialization validates and stages bytes but grants no writer authority. The
+coordination store must claim the current document generation before effects.
+The borrowed parser supplies ordinary lifecycle behavior while OCR output comes
+from checked remote evidence; applied status follows complete continuation proof.
+"""
+
 import base64
 import hashlib
 import os
+import shutil
 import tempfile
 from contextvars import ContextVar
 from functools import wraps
@@ -34,6 +43,14 @@ def stage_materialized_result(
     maximum_text_bytes,
     maximum_pdf_bytes,
 ):
+    """Check receipt-bound output identity and finite text/archive limits, durably stage bytes and mark application ready.
+
+    Args:
+        request_id: Stable request identity retained across publication, receipt and recovery.
+        result: Receipt-bound materialized output or original continuation result.
+        maximum_text_bytes: Finite UTF-8 materialized text bound.
+        maximum_pdf_bytes: Finite materialized archive bound.
+    """
     if not existing_application_enabled():
         raise CoordinationConflict("I7_APPLICATION_DISABLED")
     if maximum_text_bytes < 1 or maximum_pdf_bytes < 1:
@@ -115,10 +132,23 @@ def stage_materialized_result(
             "archive_path": str(archive_path) if archive is not None else None,
             "archive_digest": archive_digest,
             "archive_bytes": len(archive) if archive is not None else None,
+            **ocr_general.multiformat_evidence(application.attempt, result),
             **(
                 {
                     "archive_present": archive is not None,
                     "archive_intent": ocr_general.archive_intent(application.attempt),
+                    "archive_required": ocr_general.archive_required(
+                        application.attempt,
+                    ),
+                    **(
+                        {
+                            "input_media_type": ocr_general.input_media_type(
+                                application.attempt,
+                            ),
+                        }
+                        if ocr_general.is_document(application.attempt)
+                        else {}
+                    ),
                 }
                 if general
                 else {}
@@ -129,13 +159,38 @@ def stage_materialized_result(
 
 
 def load_materialization(application):
+    """Revalidate materialized evidence and any private archive path, size and digests before reuse.
+
+
+    Args:
+        application: Retained existing-document application and its immutable request/evidence.
+    """
     evidence = application.evidence
+    if ocr_general.is_document(application.attempt) and evidence.get(
+        "input_media_type",
+    ) != ocr_general.input_media_type(application.attempt):
+        raise CoordinationConflict("I7_MATERIALIZATION_INTEGRITY")
+    required = evidence.get("archive_intent", True)
+    if ocr_general.is_general(application.attempt):
+        required = ocr_general.archive_required(application.attempt)
+        if (
+            evidence.get("archive_intent")
+            is not ocr_general.archive_intent(application.attempt)
+            or evidence.get("archive_required", required) is not required
+            or evidence.get("archive_present", True) is not required
+            or (
+                ocr_general.is_multiformat(application.attempt)
+                and ocr_general.evidence_extraction(evidence)
+                != ocr_general.extraction_for_attempt(application.attempt)
+            )
+        ):
+            raise CoordinationConflict("I7_MATERIALIZATION_INTEGRITY")
     if not evidence.get("archive_present", True):
         if (
             evidence.get("archive_path") is not None
             or evidence.get("archive_digest") is not None
             or evidence.get("archive_bytes") is not None
-            or evidence.get("archive_intent") is not False
+            or required is not False
             or hashlib.sha256(evidence["text"].encode()).hexdigest()
             != evidence["text_digest"]
         ):
@@ -157,41 +212,140 @@ def load_materialization(application):
 
 
 class MaterializedParser:
+    """Expose checked remote text/archive/extraction through the original parser-facing continuation seam."""
+
     def __init__(self, borrowed, evidence):
+        """Borrow parser lifecycle behavior and bind previously checked materialization evidence.
+
+        Args:
+            borrowed: Original parser lifecycle object whose non-OCR behavior remains available.
+            evidence: Durable receipt, input, output or continuation evidence to validate.
+        """
         self.borrowed = borrowed
         self.evidence = evidence
 
     def parse(self, document_path, mime_type, *, produce_archive):
-        if mime_type != "application/pdf" or produce_archive != self.evidence.get(
+        """Require the same saved MIME and archive intent without rerunning extraction or OCR.
+
+        Args:
+            document_path: Original source path supplied by the canonical parser lifecycle.
+            mime_type: Declared original source media identity.
+            produce_archive: Saved archive intent expected by this continuation.
+        """
+        if mime_type != self.evidence.get(
+            "input_media_type",
+            "application/pdf",
+        ) or produce_archive != self.evidence.get(
             "archive_intent",
             True,
         ):
             raise CoordinationConflict("I7_ARCHIVE_COHORT_REQUIRED")
 
     def get_text(self):
+        """Return the checked materialized text for original canonical persistence."""
         return self.evidence["text"]
 
     def get_archive_path(self):
+        """Return the private checked working archive path, or None when saved policy requires no archive."""
         return (
             Path(self.evidence["archive_path"])
             if self.evidence.get("archive_present", True)
             else None
         )
 
+    def get_date(self):
+        """Use checked extraction date when available, otherwise delegate the retained route to the borrowed parser."""
+        value = ocr_general.evidence_extraction(self.evidence)
+        if value is None:
+            return self.borrowed.get_date()
+        import datetime
+
+        return (
+            datetime.datetime.fromisoformat(value["date"])
+            if value["date"] is not None
+            else None
+        )
+
+    def get_page_count(self, document_path, mime_type):
+        """Return the source-appropriate canonical count from checked extraction or the retained parser fallback.
+
+        Args:
+            document_path: Original source path supplied by the canonical parser lifecycle.
+            mime_type: Declared original source media identity.
+        """
+        value = ocr_general.evidence_extraction(self.evidence)
+        return (
+            value["canonical_page_count"]
+            if value is not None
+            else self.borrowed.get_page_count(document_path, mime_type)
+        )
+
+    def extract_metadata(self, document_path, mime_type):
+        """Return checked source metadata or the retained parser metadata behavior.
+
+        Args:
+            document_path: Original source path supplied by the canonical parser lifecycle.
+            mime_type: Declared original source media identity.
+        """
+        value = ocr_general.evidence_extraction(self.evidence)
+        return (
+            value["metadata"]
+            if value is not None
+            else self.borrowed.extract_metadata(document_path, mime_type)
+        )
+
     def get_thumbnail(self, document_path, mime_type):
-        return self.borrowed.get_thumbnail(
-            self.get_archive_path() or document_path,
-            mime_type,
+        """Create a canonical preview from checked source/archive evidence without executing remote OCR again.
+
+        Args:
+            document_path: Original source path supplied by the canonical parser lifecycle.
+            mime_type: Declared original source media identity.
+        """
+        from documents.ocr_thumbnail import make_remote_thumbnail
+
+        archive = self.get_archive_path()
+        if self.evidence.get("multiformat") and mime_type in {
+            "text/plain",
+            "text/csv",
+            "application/csv",
+            "text/markdown",
+        }:
+            from PIL import Image
+            from PIL import ImageDraw
+            from PIL import ImageFont
+
+            image = Image.new("RGB", (500, 500), "white")
+            draw = ImageDraw.Draw(image)
+            font = ImageFont.load_default()
+            preview = "\n".join(
+                line[:120] for line in self.get_text()[:4096].splitlines()[:40]
+            )
+            draw.multiline_text((10, 10), preview, fill="black", font=font)
+            output = Path(self.borrowed.tempdir) / "remote-text.webp"
+            image.save(output, format="WEBP")
+            return output
+        return make_remote_thumbnail(
+            archive or document_path,
+            self.borrowed.tempdir,
+            "application/pdf" if archive else mime_type,
         )
 
 
 def parser_for_reprocess(document, parser):
+    """Substitute remote evidence only for the currently bound application/document.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+        parser: Original parser or workspace facade borrowed by canonical continuation.
+    """
     application = _application.get()
     if application is None:
         return parser
     if application.selected_pk != document.pk:
         raise CoordinationConflict("I7_TARGET_BINDING")
-    if application.evidence.get("runtime_admission"):
+    if application.evidence.get("runtime_admission") and not ocr_general.is_multiformat(
+        application.attempt,
+    ):
         from paperless.parsers.tesseract import RasterisedDocumentParser
 
         if not isinstance(parser, RasterisedDocumentParser):
@@ -199,7 +353,105 @@ def parser_for_reprocess(document, parser):
     return MaterializedParser(parser, application.evidence)
 
 
+class RemoteDocumentParser:
+    """Own only a private parser workspace for independently processed documents; direct parse is forbidden."""
+
+    name = "Independent document processing"
+    version = "1"
+    uses_remote_service = False
+    remote_multiformat = True
+    source_media_type = ""
+
+    def __init__(self, logging_group=None):
+        """Allocate the private continuation workspace without initializing a legacy OCR engine.
+
+        Args:
+            logging_group: Original parser logging context.
+        """
+        self.tempdir = Path(
+            tempfile.mkdtemp(prefix="remote-document-", dir=settings.SCRATCH_DIR),
+        )
+
+    def __enter__(self):
+        """Return the workspace-owning parser facade."""
+        return self
+
+    def __exit__(self, *args):
+        """Remove the owned private workspace when the original continuation exits.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+        """
+        shutil.rmtree(self.tempdir)
+
+    def configure(self, context):
+        """Accept the parser lifecycle configuration hook without applying local OCR settings.
+
+        Args:
+            context: Original parser lifecycle context.
+        """
+        return None
+
+    @property
+    def can_produce_archive(self):
+        """Exclude source-text formats from archive-producing capability."""
+        return self.source_media_type not in {
+            "text/plain",
+            "text/csv",
+            "application/csv",
+            "text/markdown",
+        }
+
+    @property
+    def requires_pdf_rendition(self):
+        """Report whether non-PDF/non-image archive-capable sources need a service-produced rendition."""
+        return (
+            self.source_media_type != "application/pdf"
+            and not self.source_media_type.startswith("image/")
+            and self.can_produce_archive
+        )
+
+    def parse(self, *args, **kwargs):
+        """Reject direct parsing because receipt-bound independent results are required.
+
+        Args:
+            args: Original positional arguments forwarded unchanged by this wrapper.
+            kwargs: Original keyword arguments forwarded unchanged by this wrapper.
+        """
+        raise CoordinationConflict("REMOTE_RESULT_REQUIRED")
+
+
+def independent_parser_class(media):
+    """Create a parser facade bound to the declared original source media.
+
+    Args:
+        media: Declared original source media identity.
+    """
+
+    class BoundRemoteDocumentParser(RemoteDocumentParser):
+        """Bind the original source media while retaining the workspace-only parser behavior."""
+
+        source_media_type = media
+
+    return BoundRemoteDocumentParser
+
+
+def remote_reprocess_parser_class(media):
+    """Select the independent facade only for a matching saved multiformat application.
+
+    Args:
+        media: Declared original source media identity.
+    """
+    application = _application.get()
+    if application is not None and ocr_general.is_multiformat(application.attempt):
+        if media != ocr_general.input_media_type(application.attempt):
+            raise CoordinationConflict("GENERAL_INPUT_BINDING")
+        return independent_parser_class(media)
+    return None
+
+
 def reprocess_before_write():
+    """Revalidate materialization and persist effects_started before canonical reprocess writes."""
     application = _application.get()
     if application is not None:
         load_materialization(application)
@@ -211,8 +463,21 @@ def reprocess_before_write():
 
 
 def reprocess_task(function):
+    """Wrap the original task with generation/continuation fencing while preserving ordinary legacy execution.
+
+    Args:
+        function: Original callable whose arguments, result and exceptions remain in force.
+    """
+
     @wraps(function)
     def guarded(document_id, *, remote_ocr=False, ocr_application_id=None):
+        """Reuse retained remote materialization under a claimed writer token and mark applied only after complete continuation proof.
+
+        Args:
+            document_id: Selected canonical document primary key.
+            remote_ocr: Existing workflow/reprocess explicit cloud-engine request; independent of destination selection.
+            ocr_application_id: Retained authoritative application identity; omitted for ordinary legacy execution.
+        """
         if ocr_application_id is None:
             selected("legacy", "i7-reprocess", "original_task")
             with mutation_scope(
@@ -318,6 +583,11 @@ def reprocess_task(function):
 
 
 def reprocess_succeeded(document):
+    """Verify canonical text/source/archive/thumbnail evidence and record original continuation completion.
+
+    Args:
+        document: Canonical Django document whose current identity or effects are checked.
+    """
     scope = _current.get()
     if scope is None or scope.failed:
         return

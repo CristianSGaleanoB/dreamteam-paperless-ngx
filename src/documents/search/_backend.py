@@ -96,6 +96,19 @@ def _extract_autocomplete_words(text_sources: list[str]) -> set[str]:
     return words
 
 
+def autocomplete_words(document: Document, content: str) -> set[str]:
+    """The words autocomplete offers for a document with this effective content."""
+    text_sources = [document.title, content]
+    if document.correspondent:
+        text_sources.append(document.correspondent.name)
+    if document.document_type:
+        text_sources.append(document.document_type.name)
+    text_sources.extend(tag.name for tag in document.tags.all())
+    return _extract_autocomplete_words(
+        [normalize_search_text(text) for text in text_sources],
+    )
+
+
 class SearchHit(TypedDict):
     """Type definition for search result hits."""
 
@@ -565,14 +578,12 @@ class TantivyBackend:
                 normalize_search_text(document.storage_path.name),
             )
 
-        # Tags — collect names for autocomplete in the same pass
-        tag_names: list[str] = []
+        # Tags
         for tag in document.tags.all():
             tag_name = normalize_search_text(tag.name)
             doc.add_text("tag", tag_name)
             if cjk_tag := extract_cjk_text(tag_name):
                 doc.add_text("bigram_tag", cjk_tag)
-            tag_names.append(tag_name)
 
         # Notes — JSON for structured queries (notes.user:alice, notes.note:text).
         # notes_text is a plain-text companion for snippet/highlight generation;
@@ -663,14 +674,7 @@ class TantivyBackend:
             doc.add_unsigned("viewer_group_id", viewer_group_id)
 
         # Autocomplete words
-        text_sources = [title, content]
-        if document.correspondent:
-            text_sources.append(correspondent)
-        if document.document_type:
-            text_sources.append(document_type)
-        text_sources.extend(tag_names)
-
-        for word in sorted(_extract_autocomplete_words(text_sources)):
+        for word in sorted(autocomplete_words(document, content)):
             doc.add_text("autocomplete_word", word)
 
         return doc

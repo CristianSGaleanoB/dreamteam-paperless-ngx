@@ -1500,7 +1500,13 @@ class DocumentViewSet(
         archive_filesize = (
             self.get_filesize(doc.archive_path) if doc.has_archive_version else None
         )
-        if document_cached_metadata is not None:
+        from documents.ocr_general import stored_metadata_for_document
+
+        remote_metadata = stored_metadata_for_document(doc)
+        if remote_metadata is not None:
+            original_metadata, archive_metadata = remote_metadata
+            set_metadata_cache(doc, original_metadata, archive_metadata)
+        elif document_cached_metadata is not None:
             original_metadata = document_cached_metadata.original_metadata
             archive_metadata = document_cached_metadata.archive_metadata
             refresh_metadata_cache(doc.pk)
@@ -2543,6 +2549,9 @@ class UnifiedSearchViewSet(DocumentViewSet):
         from documents.search import TantivyRelevanceList
         from documents.search import get_backend
         from documents.search import search_query_error_messages
+        from documents.search_acl import highlight_page
+        from documents.search_acl import search_document_ids
+        from documents.search_acl import similar_document_ids
 
         def parse_search_params() -> SearchParams:
             """Extract query string, search mode, and ordering from request."""
@@ -2621,7 +2630,8 @@ class UnifiedSearchViewSet(DocumentViewSet):
             # "score" is not a real Tantivy sort field — it means relevance order,
             # which is Tantivy's default when no sort field is specified.
             is_score_sort = sort_field_name == "score"
-            all_ids = backend.search_ids(
+            all_ids = search_document_ids(
+                backend,
                 query_str,
                 user=user,
                 sort_field=(
@@ -2642,9 +2652,11 @@ class UnifiedSearchViewSet(DocumentViewSet):
 
             page_offset = (page_num - 1) * page_size
             page_ids = ordered_ids[page_offset : page_offset + page_size]
-            page_hits = backend.highlight_hits(
+            page_hits = highlight_page(
+                backend,
                 query_str,
                 page_ids,
+                user=request.user,
                 search_mode=search_mode,
                 rank_start=page_offset + 1,
             )
@@ -2662,7 +2674,7 @@ class UnifiedSearchViewSet(DocumentViewSet):
             """Handle more_like_id search: permission check, IDs, stub hits."""
             more_like_doc_id = _get_more_like_id(request.query_params, user)
 
-            all_ids = backend.more_like_this_ids(more_like_doc_id, user=user)
+            all_ids = similar_document_ids(backend, more_like_doc_id, user=user)
             ordered_ids = intersect_and_order(
                 all_ids,
                 filtered_qs,
@@ -2875,6 +2887,8 @@ class DocumentSelectionMixin:
         from documents.search import SearchQueryError
         from documents.search import get_backend
         from documents.search import search_query_error_messages
+        from documents.search_acl import search_document_ids
+        from documents.search_acl import similar_document_ids
 
         filter_name = search_filters[0]
         backend = get_backend()
@@ -2884,13 +2898,15 @@ class DocumentSelectionMixin:
             if filter_name == "more_like_id":
                 more_like_doc_id = _get_more_like_id(filters, user)
 
-                search_ids = backend.more_like_this_ids(
+                search_ids = similar_document_ids(
+                    backend,
                     more_like_doc_id,
                     user=search_user,
                 )
             else:
                 query_str, search_mode = _get_tantivy_query_and_mode(filters)
-                search_ids = backend.search_ids(
+                search_ids = search_document_ids(
+                    backend,
                     query_str,
                     user=search_user,
                     search_mode=search_mode,
@@ -3699,9 +3715,15 @@ class SearchAutoCompleteView(GenericAPIView[Any]):
         else:
             limit = 10
 
+        from documents.search import SearchQueryError
         from documents.search import get_backend
+        from documents.search import search_query_error_messages
+        from documents.search_acl import autocomplete
 
-        return Response(get_backend().autocomplete(term, limit, user))
+        try:
+            return Response(autocomplete(get_backend(), term, limit, user))
+        except SearchQueryError as e:
+            raise ValidationError({"query": search_query_error_messages(e)}) from e
 
 
 @extend_schema_view(
@@ -3749,7 +3771,10 @@ class GlobalSearchView(PassUserMixin):
 
     def get(self, request, *args, **kwargs):
         from documents.search import SearchMode
+        from documents.search import SearchQueryError
         from documents.search import get_backend
+        from documents.search import search_query_error_messages
+        from documents.search_acl import search_document_ids
 
         query = request.query_params.get("query", None)
         if query is None:
@@ -3778,12 +3803,18 @@ class GlobalSearchView(PassUserMixin):
                 docs = all_docs.filter(title__icontains=query)[:OBJECT_LIMIT]
             else:
                 user = None if request.user.is_superuser else request.user
-                matching_ids = get_backend().search_ids(
-                    query,
-                    user=user,
-                    search_mode=SearchMode.TEXT,
-                    limit=OBJECT_LIMIT * 3,
-                )
+                try:
+                    matching_ids = search_document_ids(
+                        get_backend(),
+                        query,
+                        user=user,
+                        search_mode=SearchMode.TEXT,
+                        limit=OBJECT_LIMIT * 3,
+                    )
+                except SearchQueryError as e:
+                    raise ValidationError(
+                        {"query": search_query_error_messages(e)},
+                    ) from e
                 docs_by_id = all_docs.in_bulk(matching_ids)
                 docs = [
                     docs_by_id[doc_id]

@@ -1,0 +1,8 @@
+{
+  "scope": "actual failure signal and authenticated v10 task API; temporary SQLite",
+  "finding": "existing API exposes persisted exception text and stack field",
+  "status": 200,
+  "synthetic_only": true,
+  "desired_generic_error_behavior": "NOT MET for this path",
+  "production_modified": false
+}

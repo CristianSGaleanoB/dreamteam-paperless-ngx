@@ -36,6 +36,8 @@ from documents.ocr_writer_hooks import GlobalDocumentManager
 from documents.ocr_writer_hooks import document_method
 from documents.parsers import get_default_file_extension
 
+# Coordination records stay in Django and are distinct from service-owned job
+# state. Re-exporting them here preserves the existing model discovery surface.
 OcrDeliveryAttempt = ocr_delivery_models.OcrDeliveryAttempt
 OcrDeliveryReceipt = ocr_delivery_models.OcrDeliveryReceipt
 OcrMutationTarget = ocr_coordination_models.OcrMutationTarget

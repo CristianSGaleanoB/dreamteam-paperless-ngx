@@ -35,14 +35,29 @@ class JournalGuard:
     """Sweep guard: returns a retention reason, or ``None`` when the journal is terminal."""
 
     def __init__(self, *, using="default"):
+        """Bind artifact retention queries to the selected Django database alias.
+
+        Args:
+            using: Django database alias shared by the related coordination transactions.
+        """
         self.using = using
 
     def _attempt(self, request_id):
+        """Read a retained request by identity without creating delivery state.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         return (
             OcrDeliveryAttempt.objects.using(self.using).filter(pk=request_id).first()
         )
 
     def state(self, request_id) -> str:
+        """Require intact intent and terminal receipt/application evidence before declaring namespace cleanup safe.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         attempt = self._attempt(request_id)
         if attempt is None:
             return "missing"
@@ -85,6 +100,11 @@ class JournalGuard:
         return "terminal" if terminal else "in_flight"
 
     def __call__(self, request_id) -> str | None:
+        """Return a retention code on missing, active, corrupt or unavailable journal evidence.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         try:
             state = self.state(request_id)
         except DatabaseError:

@@ -164,13 +164,17 @@ is a real AWS S3 bucket. The delegation itself is governed by the
     `PutObject`, `GetObject`, `DeleteObject`, and `ListBucket` on
     that bucket.
 
-2.  Bring up the combined project (the first run builds the local
-    `paperless-ngx:local` image from this repo, which takes several
-    minutes):
+2.  This is the retained AWS prototype. For current G5 deployment, follow
+    [the Docker runbook](../docker/README.md). Validate the historical composition
+    only after supplying its separately reviewed private inputs. The original
+    bring-up built the local
+    `paperless-ngx:local` image from this repo, which took several
+    minutes.
 
     ```shell-session
-    docker compose -f docker-compose.yml -f docker-compose.acl-override.yml \
-      -f PaperlessAcl/docker-compose.acl.yml up -d --build
+    docker compose -f docker/compose/docker-compose.postgres-tika.yml \
+      -f docker/compose/compose.acl-adapter-prototype.yaml \
+      -f docker/compose/compose.acl-prototype.yaml config --quiet
     ```
 
     The override file only changes the `webserver` service (local

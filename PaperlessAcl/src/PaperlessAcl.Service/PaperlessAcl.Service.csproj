@@ -3,11 +3,12 @@
   <ItemGroup>
     <ProjectReference Include="..\PaperlessAcl.Abstractions\PaperlessAcl.Abstractions.csproj" />
     <ProjectReference Include="..\PaperlessAcl.Ocr\PaperlessAcl.Ocr.csproj" />
+    <ProjectReference Include="..\PaperlessAcl.Search\PaperlessAcl.Search.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
-    <Compile Include="../../../../ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs" Link="G5/EventTrust.cs" />
+    <Compile Include="../../../../ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs" Link="Events/EventTrust.cs" />
   </ItemGroup>
 
   <PropertyGroup>

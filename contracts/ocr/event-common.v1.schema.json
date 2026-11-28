@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sd6:ocr:event-common:v1",
+  "title": "Shared event envelope and processing profile components v1",
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "event_type": {},
+        "event_version": {
+          "const": 1
+        },
+        "schema_id": {},
+        "event_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/event_id"
+        },
+        "request_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/request_id"
+        },
+        "correlation_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/correlation_id"
+        },
+        "causation_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/causation_id"
+        },
+        "producer": {},
+        "purpose": {
+          "enum": [
+            "transport_test",
+            "compare",
+            "authoritative"
+          ]
+        },
+        "operation": {
+          "const": "reprocess"
+        },
+        "target": {
+          "$ref": "#/$defs/persisted_root_target"
+        },
+        "attempt_generation": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/attempt_generation"
+        },
+        "checksum": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/processing_input_checksum"
+        },
+        "options_digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        },
+        "profile": {
+          "$ref": "#/$defs/profile"
+        },
+        "payload": {}
+      },
+      "required": [
+        "event_type",
+        "event_version",
+        "schema_id",
+        "event_id",
+        "request_id",
+        "correlation_id",
+        "producer",
+        "purpose",
+        "operation",
+        "target",
+        "attempt_generation",
+        "checksum",
+        "options_digest",
+        "profile",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "semantic_digest": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/sha256_digest"
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "semantic_digest"
+      ],
+      "additionalProperties": false
+    },
+    "persisted_root_target": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/persisted_root_document_id"
+        },
+        "document_version": {
+          "$ref": "urn:sd6:ocr:definitions:v1#/$defs/persisted_root_document_version"
+        }
+      },
+      "required": [
+        "document_id",
+        "document_version"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

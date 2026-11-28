@@ -60,24 +60,42 @@ class ArtifactError(Exception):
     """Safe, stable failure code; never carries paths or document bytes."""
 
     def __init__(self, code: str):
+        """Retain only the stable artifact failure code.
+
+        Args:
+            code: Stable safe failure classification or observed redirect status.
+        """
         super().__init__(code)
         self.code = code
 
 
 @dataclass(frozen=True)
 class SweepResult:
+    """Describe one request namespace as deleted, retained or quarantined with a safe reason."""
+
     request_id: str
     outcome: str  # deleted | retained | quarantined
     reason: str | None
 
 
 def _identity(value, pattern) -> str:
+    """Require the bounded canonical path identity before constructing artifact/control paths.
+
+    Args:
+        value: Value whose exact supported shape is checked or serialized.
+        pattern: Closed identity pattern for safe path construction.
+    """
     if not isinstance(value, str) or not pattern.match(value):
         raise ArtifactError("ARTIFACT_IDENTITY")
     return value
 
 
 def _fsync_dir(path: Path) -> None:
+    """Durably flush parent-directory entry changes using an owned Linux directory descriptor.
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+    """
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -86,7 +104,14 @@ def _fsync_dir(path: Path) -> None:
 
 
 def _write_file(path: Path, data: bytes, *, exclusive: bool, mode: int = 0o640) -> None:
-    """Durably writes beside the target, then links (exclusive) or replaces it."""
+    """Durably writes beside the target, then links (exclusive) or replaces it.
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+        data: Bytes serialized/written under the finite boundary.
+        exclusive: Whether existing final content must be preserved rather than overwritten.
+        mode: Explicit Unix permissions applied before durable publication.
+    """
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
@@ -105,6 +130,11 @@ def _write_file(path: Path, data: bytes, *, exclusive: bool, mode: int = 0o640) 
 
 
 def _json(data) -> bytes:
+    """Serialize stable compact artifact control JSON bytes.
+
+    Args:
+        data: Bytes serialized/written under the finite boundary.
+    """
     return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -116,7 +146,12 @@ _STICKY_SHARED = 0o1770
 
 
 def _ensure_dir(path: Path, mode: int) -> None:
-    """Creates one directory with an explicit mode (independent of umask)."""
+    """Creates one directory with an explicit mode (independent of umask).
+
+    Args:
+        path: Private original, canonical or checkpoint file path.
+        mode: Explicit Unix permissions applied before durable publication.
+    """
     try:
         path.mkdir()
     except FileExistsError:
@@ -125,7 +160,14 @@ def _ensure_dir(path: Path, mode: int) -> None:
 
 
 class ArtifactVolume:
+    """Own legacy artifact namespaces, staged input, obligation holds and proof-gated cleanup."""
+
     def __init__(self, root: Path | str):
+        """Require an existing absolute shared artifact root without creating runtime storage implicitly.
+
+        Args:
+            root: Existing absolute shared artifact-volume root.
+        """
         root = Path(root)
         if not root.is_absolute() or not root.is_dir():
             raise ArtifactError("ARTIFACT_ROOT")
@@ -134,12 +176,27 @@ class ArtifactVolume:
     # Paths -------------------------------------------------------------------
 
     def _blobs(self, request_id: str) -> Path:
+        """Build the canonical request blob-directory path.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         return self.root / "ocr" / _identity(request_id, _UUID)
 
     def _control(self, request_id: str) -> Path:
+        """Build the canonical request control-directory path.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         return self.root / "ocr-control" / _identity(request_id, _UUID)
 
     def _ensure_control(self, request_id: str) -> Path:
+        """Create only the legacy-owned control/hold directories with the shared permission policy.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         control = self._control(request_id)
         _ensure_dir(control.parent, _SHARED)
         _ensure_dir(control, _SHARED)
@@ -147,12 +204,23 @@ class ArtifactVolume:
         return control
 
     def _hold_path(self, request_id: str, holder_id: str) -> Path:
+        """Validate the caller hold identity before forming its control-file path.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            holder_id: Caller-owned artifact hold identity.
+        """
         holder_id = _identity(holder_id, _HOLDER)
         return self._control(request_id) / "holds" / f"{holder_id}.json"
 
     # Holds -------------------------------------------------------------------
 
     def _holds(self, request_id: str) -> dict:
+        """Read the visible caller-owned hold records for this namespace.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         folder = self._control(request_id) / "holds"
         if not folder.is_dir():
             return {}
@@ -165,6 +233,14 @@ class ArtifactVolume:
         return holds
 
     def _set_hold(self, path: Path, role: str, *, released: bool, exclusive: bool):
+        """Durably publish one caller-owned role/release record.
+
+        Args:
+            path: Private original, canonical or checkpoint file path.
+            role: Exact shared artifact or hold role.
+            released: Whether this hold has completed its obligation.
+            exclusive: Whether existing final content must be preserved rather than overwritten.
+        """
         data = _json({"holder_id": path.stem, "role": role, "released": released})
         _write_file(path, data, exclusive=exclusive)
 
@@ -173,6 +249,11 @@ class ArtifactVolume:
 
         The hold is written before the closed marker is checked, and the sweeper closes
         before rechecking holds, so at least one side always observes the other.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            holder_id: Caller-owned artifact hold identity.
+            role: Exact shared artifact or hold role.
         """
         path = self._hold_path(request_id, holder_id)
         if role not in HOLD_ROLES:
@@ -191,6 +272,12 @@ class ArtifactVolume:
             raise ArtifactError("NAMESPACE_CLOSED")
 
     def release_hold(self, request_id: str, holder_id: str) -> None:
+        """Mark a known caller hold released without deleting artifact bytes.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            holder_id: Caller-owned artifact hold identity.
+        """
         path = self._hold_path(request_id, holder_id)
         try:
             existing = json.loads(path.read_bytes())
@@ -200,6 +287,12 @@ class ArtifactVolume:
             self._set_hold(path, existing["role"], released=True, exclusive=False)
 
     def _live_hold(self, request_id: str, holder_id: str) -> bool:
+        """Report whether a known hold remains unreleased.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            holder_id: Caller-owned artifact hold identity.
+        """
         try:
             return not json.loads(self._hold_path(request_id, holder_id).read_bytes())[
                 "released"
@@ -216,10 +309,22 @@ class ArtifactVolume:
         *,
         holder_id: str,
         maximum_input_bytes: int = MAX_INPUT_BYTES,
+        media_type: str = "application/pdf",
+        profile: str = "general-document",
     ) -> dict:
         """Stages immutable processing input under an ACL obligation hold.
 
-        Returns the G5 v2 ``input_artifact`` descriptor for ``DocumentReceived``.
+        Returns a role/media/length/digest descriptor for ``DocumentReceived``.
+        Frozen profiles retain their original bounds; document profiles validate
+        their declared source media and explicit General byte limit.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            content: Original bytes staged under their immutable input digest.
+            holder_id: Caller-owned artifact hold identity.
+            maximum_input_bytes: Finite source byte limit selected by the admitted profile.
+            media_type: Original declared source media identity used by the saved route.
+            profile: Explicit immutable source capability profile, or current new-admission profile when omitted.
         """
         _identity(request_id, _UUID)
         if (
@@ -229,8 +334,19 @@ class ArtifactVolume:
             raise ArtifactError("ARTIFACT_SIZE")
         if not 1 <= len(content) <= maximum_input_bytes:
             raise ArtifactError("ARTIFACT_SIZE")
-        if not content.startswith(_PDF_MAGIC):
-            raise ArtifactError("ARTIFACT_MEDIA")
+        if media_type == "application/pdf":
+            if not content.startswith(_PDF_MAGIC):
+                raise ArtifactError("ARTIFACT_MEDIA")
+        else:
+            import magic
+
+            from documents import ocr_general
+
+            if (
+                media_type not in ocr_general.input_media_types(profile=profile)
+                or magic.from_buffer(content, mime=True) != media_type
+            ):
+                raise ArtifactError("ARTIFACT_MEDIA")
         self.acquire_hold(request_id, holder_id, "acl_obligation")
         artifact_id = str(uuid.uuid4())
         blobs = self._blobs(request_id)
@@ -242,7 +358,7 @@ class ArtifactVolume:
         return {
             "artifact_id": artifact_id,
             "role": "processing_input",
-            "media_type": "application/pdf",
+            "media_type": media_type,
             "byte_length": len(content),
             "digest": hashlib.sha256(content).hexdigest(),
         }
@@ -251,6 +367,12 @@ class ArtifactVolume:
 
     @staticmethod
     def _validate_output_descriptor(artifact, max_bytes: int) -> tuple[str, str]:
+        """Require the exact output descriptor, role/media identity and finite declared length.
+
+        Args:
+            artifact: Immutable role/media/length/digest descriptor.
+            max_bytes: Finite maximum artifact length.
+        """
         if not isinstance(artifact, dict) or set(artifact) != ARTIFACT_KEYS:
             raise ArtifactError("ARTIFACT_SHAPE")
         length, digest = artifact["byte_length"], artifact["digest"]
@@ -284,6 +406,13 @@ class ArtifactVolume:
 
         Only a complete, digest-verified file is ever visible under its final name; any
         earlier partial or final copy for the same artifact is discarded first.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            artifact: Immutable role/media/length/digest descriptor.
+            holder_id: Caller-owned artifact hold identity.
+            destination: Private directory receiving only a complete verified artifact.
+            max_bytes: Finite maximum artifact length.
         """
         artifact_id, role = self._validate_output_descriptor(artifact, max_bytes)
         if not self._live_hold(request_id, holder_id):
@@ -320,6 +449,14 @@ class ArtifactVolume:
 
     @staticmethod
     def _copy_verified(reader, partial: Path, artifact: dict, role: str) -> None:
+        """Stream output to a private partial file and require exact digest/length plus text/PDF representation checks.
+
+        Args:
+            reader: Owned original artifact stream opened without following a link.
+            partial: Private partial destination path that is never exposed as complete output.
+            artifact: Immutable role/media/length/digest descriptor.
+            role: Exact shared artifact or hold role.
+        """
         sha = hashlib.sha256()
         decoder = (
             codecs.getincrementaldecoder("utf-8")("strict") if role == "text" else None
@@ -361,6 +498,11 @@ class ArtifactVolume:
     # Disposition ---------------------------------------------------------------
 
     def _disposition(self, request_id: str) -> dict | None:
+        """Read the legacy-owned durable disposition marker or return None when absent.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         try:
             return json.loads(
                 (self._control(request_id) / "disposition.json").read_bytes(),
@@ -369,7 +511,13 @@ class ArtifactVolume:
             return None
 
     def record_disposition(self, request_id: str, disposition: str, *, now: datetime):
-        """Records the ACL disposition. Call only after the journal committed it."""
+        """Records the ACL disposition. Call only after the journal committed it.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            disposition: Explicit supported recovery disposition backed by phase evidence.
+            now: Aware current clock observation, or injected equivalent for verification.
+        """
         if disposition not in DISPOSITIONS:
             raise ArtifactError("DISPOSITION_UNKNOWN")
         if now.tzinfo is None:
@@ -386,6 +534,11 @@ class ArtifactVolume:
         _write_file(control / "disposition.json", data, exclusive=False)
 
     def inspect(self, request_id: str) -> dict:
+        """Return namespace disposition/hold/closure state without deleting or applying artifacts.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         control = self._control(request_id)
         disposition = self._disposition(request_id)
         return {
@@ -399,13 +552,24 @@ class ArtifactVolume:
     # Cleanup -------------------------------------------------------------------
 
     def _close(self, request_id: str) -> None:
+        """Durably close namespace admission before the sweeper's final hold check.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         (self._control(request_id) / "closed").touch(exist_ok=True)
         _fsync_dir(self._control(request_id))
 
     def _unreleased(self, request_id: str) -> bool:
+        """Require every known holder to be released before deletion.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+        """
         return any(not hold["released"] for hold in self._holds(request_id).values())
 
     def _known_requests(self) -> list[str]:
+        """Enumerate only canonical request namespaces under the configured artifact root."""
         names = set()
         for parent in (self.root / "ocr", self.root / "ocr-control"):
             if parent.is_dir():
@@ -426,6 +590,11 @@ class ArtifactVolume:
         The guard is mandatory: control files alone never authorize deletion. Sweeps are
         serialized by an exclusive lock on the volume. Deletion errors propagate; a rerun
         resumes from the durable closed marker and never recreates blobs.
+
+        Args:
+            now: Aware current clock observation, or injected equivalent for verification.
+            grace: Minimum terminal recovery retention interval.
+            guard: Mandatory durable-journal retention predicate; None means positively terminal evidence.
         """
         results = []
         lock = os.open(self.root / ".sweep.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -438,6 +607,14 @@ class ArtifactVolume:
         return results
 
     def _sweep_logged(self, request_id, now, grace, guard) -> SweepResult:
+        """Record the safe disposition of one guarded namespace sweep.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            now: Aware current clock observation, or injected equivalent for verification.
+            grace: Minimum terminal recovery retention interval.
+            guard: Mandatory durable-journal retention predicate; None means positively terminal evidence.
+        """
         result = self._sweep_one(request_id, now, grace, guard)
         level = logging.INFO if result.outcome == "deleted" else logging.WARNING
         logger.log(
@@ -456,9 +633,23 @@ class ArtifactVolume:
         grace: timedelta,
         guard: Callable[[str], str | None],
     ) -> SweepResult:
+        """Require terminal disposition, elapsed grace, journal proof and no active holds before deletion.
+
+        Args:
+            request_id: Stable request identity retained across publication, receipt and recovery.
+            now: Aware current clock observation, or injected equivalent for verification.
+            grace: Minimum terminal recovery retention interval.
+            guard: Mandatory durable-journal retention predicate; None means positively terminal evidence.
+        """
         control = self._control(request_id)
 
         def keep(reason, outcome="retained"):
+            """Return a retained/quarantined disposition without changing artifact bytes.
+
+            Args:
+                reason: Bounded safe hold/rejection classification.
+                outcome: Observed send knowledge or guarded cleanup disposition.
+            """
             return SweepResult(request_id, outcome, reason)
 
         if not control.is_dir():

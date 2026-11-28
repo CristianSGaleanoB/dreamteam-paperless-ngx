@@ -35,10 +35,14 @@ from documents.models import DocumentType
 from documents.models import StoragePath
 from documents.models import Tag
 from documents.models import WorkflowTrigger
+from documents.ocr_general import select_archive_intent
 from documents.ocr_intake import before_write as intake_before_write
 from documents.ocr_intake import bind as bind_intake
 from documents.ocr_intake import creation_transaction as intake_creation_transaction
 from documents.ocr_intake import parser_for_intake
+from documents.ocr_intake import remote_intake_parser_class
+from documents.ocr_intake_continuation import archive_intent as intake_archive_intent
+from documents.ocr_intake_continuation import resuming as intake_resuming
 from documents.ocr_writer_hooks import consumer_writer
 from documents.parsers import ParseError
 from documents.permissions import set_permissions_for_object
@@ -406,7 +410,16 @@ class ConsumerPlugin(
     @consumer_writer
     def run(self) -> "ConsumeFileSuccessResult":
         """
-        Return the document object if it was successfully created.
+        Run the original parser, canonical persistence and post-consume continuation.
+
+        Workflows already resolved per-document metadata. The intake seam can
+        replace OCR with receipt-bound materialization before the original row,
+        file, signal and indexing effects. Creation/binding stays in Django's
+        transaction, and the enclosing intake decorator requires full continuation
+        and parser-cleanup evidence before marking remote application complete.
+
+        Returns:
+            The original consume success or stopped/duplicate result.
         """
 
         # Preflight has already run including progress update to 0%
@@ -465,14 +478,15 @@ class ConsumerPlugin(
                 self.metadata.remote_ocr or RemoteOCRConfig().remote_ocr_by_default
             )
 
-            # Based on the mime type, get the parser for that type
-            parser_class: type[ParserProtocol] | None = (
-                get_parser_registry().get_parser_for_file(
-                    mime_type,
-                    self.filename,
-                    self.working_copy,
-                    allow_remote=allow_remote,
-                )
+            # Remote multiformat intake selects a workspace-only facade before registry
+            # lookup so legacy extraction/recognition does not process admitted service work.
+            parser_class: type[ParserProtocol] | None = remote_intake_parser_class(
+                mime_type,
+            ) or get_parser_registry().get_parser_for_file(
+                mime_type,
+                self.filename,
+                self.working_copy,
+                allow_remote=allow_remote,
             )
             if not parser_class:
                 self._fail(
@@ -492,13 +506,14 @@ class ConsumerPlugin(
 
             # Notify all listeners that we're going to do some work.
 
-            document_consumption_started.send(
-                sender=self.__class__,
-                filename=self.working_copy,
-                logging_group=self.logging_group,
-            )
+            if not intake_resuming():
+                document_consumption_started.send(
+                    sender=self.__class__,
+                    filename=self.working_copy,
+                    logging_group=self.logging_group,
+                )
 
-            self.run_pre_consume_script()
+                self.run_pre_consume_script()
 
             # This doesn't parse the document yet, but gives us a parser.
             with parser_class() as document_parser:
@@ -527,17 +542,28 @@ class ConsumerPlugin(
                     )
                     self.log.debug(f"Parsing {self.filename}...")
 
-                    produce_archive = should_produce_archive(
-                        document_parser,
-                        mime_type,
-                        self.working_copy,
-                        self.log,
+                    produce_archive = (
+                        intake_archive_intent(None)
+                        if intake_resuming()
+                        else select_archive_intent(
+                            document_parser,
+                            mime_type,
+                            self.working_copy,
+                            legacy=lambda parser, media, path: should_produce_archive(
+                                parser,
+                                media,
+                                path,
+                                self.log,
+                            ),
+                        )
                     )
                     document_parser = parser_for_intake(
                         self,
                         document_parser,
                         produce_archive,
                     )
+                    # This seam supplies checked remote evidence when selected. Its parse
+                    # hook validates saved intent; original persistence continues below.
                     document_parser.parse(
                         self.working_copy,
                         mime_type,
@@ -856,6 +882,21 @@ class ConsumerPlugin(
         page_count: int | None,
         mime_type: str,
     ) -> Document:
+        """Create the canonical row using the original metadata/date rules.
+
+        Remote OCR supplies checked text and extraction evidence through the
+        parser seam. The enclosing creation transaction retains Django authority;
+        intake binding occurs in that original transaction after row creation.
+
+        Args:
+            text: Parsed or receipt-bound text for canonical content.
+            date: Optional parser/extraction date before original fallback rules.
+            page_count: Source-appropriate canonical page count, possibly None.
+            mime_type: Original source media identity.
+
+        Returns:
+            The original newly persisted document with metadata overrides.
+        """
         # If someone gave us the original filename, use it instead of doc.
 
         self.log.debug("Saving record to database")
