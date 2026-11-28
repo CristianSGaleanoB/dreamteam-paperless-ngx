@@ -1,8 +1,12 @@
-# Paperless Search projection and revision recording (US-047)
+# Paperless Search projection, capture and publication (US-047)
 
-Increments 1 and 2 provide canonical Search projections, immutable revision recording and opt-in transactional lifecycle capture for Paperless document changes. Migration 0030 creates the projection ledger and event tables. When automatic capture is enabled, tracked authoritative ORM mutations and their Search events are committed atomically in PostgreSQL. Legacy Tantivy indexing remains operational.
+Paperless maintains canonical Search projections through an immutable revision ledger, transactional lifecycle capture and reliable asynchronous event publication.
 
-Delivery to Valkey Streams, broker credentials, publication retry state and authoritative reconstruction remain future work. Automatic capture is disabled by default.
+Authoritative document mutations and their corresponding Search events are committed atomically in PostgreSQL. A durable delivery store coordinates asynchronous publication to Valkey Streams, allowing interrupted deliveries to be recovered without changing the original event identity, revision or envelope.
+
+Automatic capture and publication are independently configurable and disabled by default. Legacy Tantivy indexing remains operational.
+
+Authoritative synchronization of historical documents and controlled index reconstruction are not yet supported by the Paperless producer.
 
 ## Projection and contracts
 
@@ -120,3 +124,123 @@ US047_CAPTURE=true bash /tmp/us047-test.sh src/documents/tests/test_search_lifec
 US047_CAPTURE=true bash /tmp/us047-test.sh src/documents/tests/test_search_projection_contract.py -v
 US047_CAPTURE=false bash /tmp/us047-test.sh src/documents/tests/test_search_lifecycle.py -k test_disabled_document_has_no_coordination -v
 ```
+
+## Publishing committed events
+
+Stop every old writer before applying migration 0031. The migration creates a
+pending delivery for each existing immutable event, including tombstones. Deploy
+the new code to the web processes and workers before resuming writes. An old
+writer running past the backfill can create an event without a delivery.
+`search_publication_status` reports this condition as `missing_deliveries`.
+Allow space for one row and indexes per event and for PostgreSQL WAL during the
+backfill. New explicit and automatic events insert their delivery on the same
+database alias in the authoritative transaction.
+
+With publication enabled, Celery Beat schedules
+`documents.tasks.publish_pending_search_events` every poll interval. A tick
+expires after one interval. Workers scan PostgreSQL so a missed tick only delays
+delivery. Run Beat and at least one worker serving the normal task queue.
+Publishing can drain an existing backlog with capture off. Search ACL, the OCR
+connector and the Celery broker have independent configuration and credentials.
+
+| From | Result |
+| --- | --- |
+| Pending or due failed | Claim the oldest eligible unlocked row. Increment the attempt count, issue a fresh UUID and commit the lease. |
+| In flight, current token and unexpired lease | A confirmed XADD records its entry ID and acceptance time as published. |
+| In flight, transient error or uncertain reply | Release the lease, schedule a persistent exponential delay with jitter, and end this tick. |
+| Expired in flight | Claim again with a new token; the interrupted attempt still counts. |
+| Permanent envelope error or exhausted budget | Preserve the event and block delivery. A defective individual envelope allows other work to proceed. |
+| Blocked | Administrative retry moves the row to pending, carrying previous reservations into the cumulative prior-attempt count. |
+
+A worker sends the stored UTF-8 bytes under the single field `envelope` using
+`XADD search.indexing.v1 *` after committing the claim. Concurrent workers may
+publish revisions out of order. US-037 handles Applied, Duplicate and Stale.
+Loss of the XADD response or of the subsequent database confirmation can result
+in identical bytes under different stream entry IDs. Bounded attempts can
+require operator intervention to achieve delivery. PUBLISHED records a broker
+acknowledgement. Consumer application and persistence across broker failure are
+separate guarantees. Configure Valkey persistence, backup, replication and
+memory policy for the required recovery objective. Monitor disk and memory on
+both systems. Events, deliveries and stream entries accumulate without a
+publisher retention or trimming policy.
+
+### Settings
+
+All names in this table start with `PAPERLESS_SEARCH_PUBLISHER_`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| ENABLED | false | Enable periodic publishing on PostgreSQL. |
+| HOST, PORT | required, 6379 | Dedicated Search Valkey endpoint. |
+| TLS, USERNAME, PASSWORD_FILE, CA_FILE | true, required TLS inputs | Verify the certificate chain and server hostname. Mount a nonempty password file readable by the worker and protect it with filesystem permissions. |
+| ALLOW_INSECURE_LOCAL | false | Explicit credential-free test mode with TLS=false and host localhost, 127.0.0.1 or ::1. |
+| STREAM | search.indexing.v1 | Isolated tests can select search.indexing.v1.test.NAME. Configure the same stream on the consumer. |
+| POLL_SECONDS, TIMEOUT_SECONDS, LEASE_SECONDS | 5, 5, 30 | Tick interval, connection/socket timeout and claim duration. Allow headroom for connection setup, XADD and DB confirmation. Synchronize worker clocks. |
+| BATCH_SIZE, CYCLE_SECONDS | 10, 15 | Maximum reservations and nominal elapsed budget per tick. An in-progress I/O call can finish later. |
+| MAX_ATTEMPTS | 10 | Maximum reservations before an administrative retry. |
+| INITIAL_BACKOFF_SECONDS, MAX_BACKOFF_SECONDS | 5, 300 | Exponential retry delay bounds before jitter. |
+| MAX_PAYLOAD_BYTES | 1048576 | UTF-8 byte limit, maximum 16777216. Match the US-037 consumer limit. |
+
+Provision a dedicated ACL user on the TLS endpoint. For example, in a managed
+ACL file replace the placeholder below with the SHA-256 digest of the dedicated
+secret from the provisioning system. Keep the original secret in PASSWORD_FILE.
+
+```text
+user search-publisher reset on #<64-hex-password-digest> ~search.indexing.v1 -@all +xadd
+```
+
+The RESP2 client authenticates with AUTH, uses DB 0 and sends XADD. It disables
+client identification metadata and implicit transport retries. The account
+needs no read, trim, delete, group-management, SELECT or administrative grant.
+The consumer has its own identity. Use the matching exact key for an isolated
+test stream. For live qualification provide a separate reader with XRANGE on
+that stream.
+
+### Operations and independent checks
+
+```bash
+.venv/bin/python src/manage.py search_publication_status
+.venv/bin/python src/manage.py search_publication_retry --event-id "$EVENT_ID"
+```
+
+Investigate the safe error code and oldest outstanding age, fix the cause, then
+requeue a blocked UUID. A retry preserves the event and revision. Check consumer
+progress separately. Keep payload-bearing SQL and broker protocol tracing
+disabled on systems containing real documents.
+
+From the Paperless root using the isolated PostgreSQL test installation:
+
+```bash
+runner="$HOME/.local/bin/us047-test.sh"
+US047_CAPTURE=false bash "$runner" src/documents/tests/test_search_projection.py src/documents/tests/test_search_publication.py src/documents/tests/test_search_publication_transport.py -v
+US047_CAPTURE=true bash "$runner" src/documents/tests/test_search_lifecycle.py src/documents/tests/test_search_projection_contract.py -v
+US047_CAPTURE=true bash "$runner" src/documents/tests/test_search_publication.py -k 'test_capture_' -v
+```
+
+Against an **already provisioned disposable** Valkey, set HOST, PORT, USERNAME,
+PASSWORD_FILE and CA_FILE for its TLS endpoint. Export
+`US047_LIVE_READER_USERNAME` and `US047_LIVE_READER_PASSWORD_FILE` for the reader.
+Use a test publisher ACL restricted to the exact stream below. This test appends
+synthetic UPSERT and DELETE events and retains the entries for inspection.
+
+```bash
+export PAPERLESS_SEARCH_PUBLISHER_ENABLED=true
+export PAPERLESS_SEARCH_PUBLISHER_STREAM=search.indexing.v1.test.us047
+US047_LIVE_STREAM=1 US047_CAPTURE=false bash "$HOME/.local/bin/us047-test.sh" src/documents/tests/test_search_publication_live.py -v
+```
+
+For an isolated credential-free loopback broker, use the same command with
+HOST=127.0.0.1, PORT=16379, TLS=false and ALLOW_INSECURE_LOCAL=true (all with
+the publisher prefix). The TLS run additionally exercises publisher ACL denial.
+Use an isolated consumer generation when verifying application to Elasticsearch.
+The live test verifies stream acceptance and bytes through XRANGE. PostgreSQL
+worker locking, live TLS/ACL and consumer application require independent
+verification. Local tests exercise recovery, fencing, rollback, backfill,
+transport framing and the canonical .NET validator. The pre-existing version
+streaming test limitation remains outside this qualification.
+
+The local combined publication, Foundation, lifecycle and contract run completed
+with 66 passed, 0 failed and 14 skipped. Thirteen skips require PostgreSQL
+locking or enabled PostgreSQL capture. One requires the opt-in live stream.
+The .NET interoperability test ran successfully. Migration drift, Ruff lint,
+Ruff format and Git whitespace checks passed.

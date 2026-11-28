@@ -44,6 +44,7 @@ OcrDeliveryReceipt = ocr_delivery_models.OcrDeliveryReceipt
 OcrMutationTarget = ocr_coordination_models.OcrMutationTarget
 OcrMutation = ocr_coordination_models.OcrMutation
 OcrApplication = ocr_coordination_models.OcrApplication
+SearchProjectionDelivery = search_projection_models.SearchProjectionDelivery
 SearchProjectionEvent = search_projection_models.SearchProjectionEvent
 SearchProjectionRoot = search_projection_models.SearchProjectionRoot
 

@@ -13,6 +13,7 @@ from documents.search_projection.contracts import build_envelope
 from documents.search_projection.contracts import positive_int64
 from documents.search_projection.projection import authoritative_reads
 from documents.search_projection.projection import build_projection
+from documents.search_projection_models import SearchProjectionDelivery
 from documents.search_projection_models import SearchProjectionEvent
 from documents.search_projection_models import SearchProjectionRoot
 
@@ -91,10 +92,11 @@ def append_event(pk, *, deleted, using, correlation, skip_unchanged=False):
         correlation_id=correlation,
         occurred_at=timezone.now(),
     )
-    events.create(
+    event = events.create(
         root_id=pk,
         revision=revision,
         deleted=deleted,
         event_id=event_id,
         envelope=envelope,
     )
+    SearchProjectionDelivery.objects.using(using).create(event=event)

@@ -27,6 +27,9 @@ from paperless.settings.parsers import get_int_from_env
 from paperless.settings.parsers import get_list_from_env
 from paperless.settings.parsers import get_path_from_env
 from paperless.settings.search_acl import parse_search_acl_settings
+from paperless.settings.search_publication import (
+    configure as configure_search_publication,
+)
 
 logger = logging.getLogger("paperless.settings")
 
@@ -733,6 +736,16 @@ CELERY_ACCEPT_CONTENT = ["application/json", "application/x-signed-pickle"]
 
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#beat-schedule
 CELERY_BEAT_SCHEDULE = parse_beat_schedule()
+SEARCH_PUBLICATION = configure_search_publication(DATABASES["default"]["ENGINE"])
+if SEARCH_PUBLICATION:
+    CELERY_BEAT_SCHEDULE["search-event-publication"] = {
+        "task": "documents.tasks.publish_pending_search_events",
+        "schedule": SEARCH_PUBLICATION.poll,
+        "options": {
+            "expires": SEARCH_PUBLICATION.poll,
+            "headers": {"trigger_source": "scheduled"},
+        },
+    }
 
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#beat-schedule-filename
 CELERY_BEAT_SCHEDULE_FILENAME = str(DATA_DIR / "celerybeat-schedule.db")
