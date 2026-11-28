@@ -18,7 +18,7 @@ build_acl() {
 	tar -C ../../.. --exclude=bin --exclude=obj -cf - \
 		paperless-ngx/PaperlessAcl/Dockerfile \
 		paperless-ngx/PaperlessAcl/src \
-		paperless-ngx/specs/ocr-migration-design/contracts \
+		paperless-ngx/contracts/ocr \
 		ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs |
 	docker build -t claude-search-local/acl:dev -f paperless-ngx/PaperlessAcl/Dockerfile -
 }
