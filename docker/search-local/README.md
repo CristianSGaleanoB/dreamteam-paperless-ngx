@@ -11,7 +11,7 @@ Es solo para desarrollo local; no lo uses en un servidor.
 - Tres carpetas hermanas: `paperless-ngx`, `search-service` y `ocr-service`
   (la ACL necesita un archivo de este último para compilar).
 - `paperless-ngx` en una rama que incluya US-038 y
-  `search-service` en `sprint-1`, incluyendo la corrección de ranking autorizado 
+  `search-service` en `sprint-1`, incluyendo la corrección de ranking autorizado
   de autocompletado.
 - Si ya tenías el stack de una versión anterior, ejecuta `bash stack.sh down`
   antes de `up`: el autocompletado necesita un índice creado por esta versión.
@@ -22,12 +22,12 @@ Es solo para desarrollo local; no lo uses en un servidor.
 
 Desde `paperless-ngx/docker/search-local`:
 
-| Paso     | Comando                 | Qué esperar                                                                                         |
-| -------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
-| Arrancar | `bash stack.sh up`      | Termina mostrando la URL de Paperless                                                               |
-| Probar   | `bash stack.sh smoke`   | Solo líneas `PASS`; un `FAIL` detiene la prueba                                                     |
-| Ranking  | `bash stack.sh ranking` | Comprueba frecuencia autorizada y top-1 tras revocar permisos; crea cinco documentos de prueba     |
-| Parar    | `bash stack.sh down`    | Borra contenedores **y datos** (documentos incluidos)                                               |
+| Paso     | Comando                 | Qué esperar                                                                                    |
+| -------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
+| Arrancar | `bash stack.sh up`      | Termina mostrando la URL de Paperless                                                          |
+| Probar   | `bash stack.sh smoke`   | Solo líneas `PASS`; un `FAIL` detiene la prueba                                                |
+| Ranking  | `bash stack.sh ranking` | Comprueba frecuencia autorizada y top-1 tras revocar permisos; crea cinco documentos de prueba |
+| Parar    | `bash stack.sh down`    | Borra contenedores **y datos** (documentos incluidos)                                          |
 
 `ranking` imprime `RANKING_PREFIX` al terminar. Para volver a comprobar las
 respuestas de esos documentos con la configuración activa, ejecuta
