@@ -101,7 +101,7 @@ build_acl() {
 		paperless-ngx/PaperlessAcl/src \
 		paperless-ngx/contracts/ocr \
 		ocr-service/src/OcrService.Infrastructure/Trust/EventTrust.cs |
-	docker build -t claude-search-local/acl:dev -f paperless-ngx/PaperlessAcl/Dockerfile -
+	docker build -t paperless-search/acl:dev -f paperless-ngx/PaperlessAcl/Dockerfile -
 }
 
 up() {
