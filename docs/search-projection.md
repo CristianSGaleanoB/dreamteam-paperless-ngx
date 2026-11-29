@@ -125,6 +125,18 @@ US047_CAPTURE=true bash /tmp/us047-test.sh src/documents/tests/test_search_proje
 US047_CAPTURE=false bash /tmp/us047-test.sh src/documents/tests/test_search_lifecycle.py -k test_disabled_document_has_no_coordination -v
 ```
 
+## Reconciling existing documents
+
+Capture only records changes committed after it is enabled. Run the reconciliation once after enabling it, and again after any write that bypassed the ORM:
+
+```bash
+.venv/bin/python src/manage.py search_projection_reconcile --batch-size 200
+```
+
+It requires `PAPERLESS_SEARCH_PROJECTION_ENABLED` and walks every live root document and every ledger root in primary key order. A root without an event, or whose current projection differs from its ledger head, gets a new UPSERT. A known root that is no longer eligible gets a DELETE tombstone. Unchanged roots add nothing, so the command can be repeated and resumed after an interruption. New events enter the same delivery store used by capture.
+
+Each batch is one transaction that locks ledger rows in the same ascending order as capture, so documents stay writable while it runs. A root that cannot be projected is reported by identifier and error category, the command exits with an error, and the remaining roots are still processed.
+
 ## Publishing committed events
 
 Stop every old writer before applying migration 0031. The migration creates a

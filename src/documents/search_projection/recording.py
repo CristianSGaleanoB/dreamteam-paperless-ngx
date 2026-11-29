@@ -71,18 +71,21 @@ def record_changes(
 
 
 def append_event(pk, *, deleted, using, correlation, skip_unchanged=False):
-    """Caller owns the ledger row lock and the authoritative transaction."""
+    """Caller owns the ledger row lock and the authoritative transaction.
+
+    Returns whether an event was appended.
+    """
     events = SearchProjectionEvent.objects.using(using)
     head = events.filter(root_id=pk).order_by("-revision").first()
     if skip_unchanged and deleted and head and head.deleted:
-        return
+        return False
     revision = positive_int64((head.revision if head else 0) + 1)
     payload = None if deleted else build_projection(pk, revision, using=using)
     if skip_unchanged and payload is not None and head and not head.deleted:
         previous = json.loads(bytes(head.envelope))["payload"]
         previous["revision"] = revision
         if previous == payload:
-            return
+            return False
     event_id = uuid4()
     envelope = build_envelope(
         pk,
@@ -100,3 +103,4 @@ def append_event(pk, *, deleted, using, correlation, skip_unchanged=False):
         envelope=envelope,
     )
     SearchProjectionDelivery.objects.using(using).create(event=event)
+    return True
