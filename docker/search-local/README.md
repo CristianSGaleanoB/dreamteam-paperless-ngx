@@ -140,9 +140,9 @@ El proyecto de compose se llama `paperless-search` (contenedores
 `paperless-search-*`). No depende del usuario, la máquina ni la ruta donde se
 clone.
 
-| Script                                   | Qué hace                                                                                                                   |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `docker/search-local/stack.sh`           | **Punto de entrada.** `up`, `smoke`, `ranking`, `routing PREFIX`, `rebuild`, `qualify`, `down`                             |
+| Script                                    | Qué hace                                                                                                                     |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `docker/search-local/stack.sh`            | **Punto de entrada.** `up`, `smoke`, `ranking`, `routing PREFIX`, `rebuild`, `qualify`, `down`                               |
 | `docker/search-local/generate-secrets.sh` | Genera CA, certificados, secretos y usuarios de Valkey. Lo ejecuta `stack.sh up` dentro de un contenedor; no se llama a mano |
 
 Para integrarlo en un arranque único:
@@ -167,11 +167,11 @@ hay que resolver eso antes.
 
 Otros scripts de arranque del equipo, que este stack no usa:
 
-| Script                                                     | Para qué                                                         |
-| ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| `paperless-ngx/scripts/docker/*.sh`                        | Stack principal de Paperless; ver `paperless-ngx/docker/README.md` |
-| `ocr-service/docker/local-compose.sh`                      | Stack local de OCR (`sd6-ocr-local`); necesita sus archivos `.env` |
-| `search-service/tools/start-search-dev.sh`                 | Solo motores de búsqueda: `elasticsearch`, `opensearch` o `both`  |
+| Script                                     | Para qué                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------ |
+| `paperless-ngx/scripts/docker/*.sh`        | Stack principal de Paperless; ver `paperless-ngx/docker/README.md` |
+| `ocr-service/docker/local-compose.sh`      | Stack local de OCR (`sd6-ocr-local`); necesita sus archivos `.env` |
+| `search-service/tools/start-search-dev.sh` | Solo motores de búsqueda: `elasticsearch`, `opensearch` o `both`   |
 
 ## Si algo falla
 
