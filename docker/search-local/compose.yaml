@@ -97,15 +97,7 @@ services:
   search-broker:
     image: valkey/valkey:9-alpine
     command: >-
-      valkey-server
-      --port 0
-      --tls-port 6379
-      --tls-cert-file /certs/server.crt
-      --tls-key-file /certs/server.key
-      --tls-ca-cert-file /certs/ca.crt
-      --tls-auth-clients no
-      --aclfile /run/search-broker.acl
-      --appendonly yes
+      valkey-server --port 0 --tls-port 6379 --tls-cert-file /certs/server.crt --tls-key-file /certs/server.key --tls-ca-cert-file /certs/ca.crt --tls-auth-clients no --aclfile /run/search-broker.acl --appendonly yes
     volumes:
       - ./.local/certs:/certs:ro
       - ./.local/secrets/search-broker.acl:/run/search-broker.acl:ro
