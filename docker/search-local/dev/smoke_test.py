@@ -488,48 +488,53 @@ def ranking_phase() -> None:
         # Deliberately leave the indexed permission projection stale: the
         # publication barrier holds the revocations back.
         barrier.engage()
-        for document_id in shared:
-            grant_view(admin, document_id)
-
-        check(
-            "Alice retains exactly one authorized alpha root",
-            listed(alice, text=alpha),
-            [ids["alpha-one"]],
-        )
-
-        check(
-            "Alice retains both authorized beta roots",
-            listed(alice, text=beta),
-            sorted(
-                [
-                    ids["beta-one"],
-                    ids["beta-two"],
-                ],
-            ),
-        )
-
-        check(
-            "authorized frequencies reorder both suggestions",
-            completions(alice, prefix, limit=2),
-            [beta, alpha],
-        )
-
-        check(
-            "top-1 uses authorized rather than indexed frequency",
-            completions(alice, prefix, limit=1),
-            [beta],
-        )
-
-        check(
-            "superuser retains the original ranking",
-            completions(admin, prefix, limit=2),
-            [alpha, beta],
-        )
-
-        barrier.release()
+        try:
+            check_stale_ranking(admin, alice, shared, ids, alpha, beta, prefix)
+        finally:
+            barrier.release()
         wait_for_publication()
 
     print(f"RANKING_PREFIX={prefix}")
+
+
+def check_stale_ranking(admin, alice, shared, ids, alpha, beta, prefix) -> None:
+    for document_id in shared:
+        grant_view(admin, document_id)
+
+    check(
+        "Alice retains exactly one authorized alpha root",
+        listed(alice, text=alpha),
+        [ids["alpha-one"]],
+    )
+
+    check(
+        "Alice retains both authorized beta roots",
+        listed(alice, text=beta),
+        sorted(
+            [
+                ids["beta-one"],
+                ids["beta-two"],
+            ],
+        ),
+    )
+
+    check(
+        "authorized frequencies reorder both suggestions",
+        completions(alice, prefix, limit=2),
+        [beta, alpha],
+    )
+
+    check(
+        "top-1 uses authorized rather than indexed frequency",
+        completions(alice, prefix, limit=1),
+        [beta],
+    )
+
+    check(
+        "superuser retains the original ranking",
+        completions(admin, prefix, limit=2),
+        [alpha, beta],
+    )
 
 
 def routing_phase() -> None:

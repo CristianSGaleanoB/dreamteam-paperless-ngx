@@ -21,6 +21,12 @@ search_admin() {
 	compose run --rm --no-deps -T search-api "$@"
 }
 
+# The snapshot holds document content: no copy outlives the rebuild.
+discard_snapshot() {
+	rm -f .local/rebuild/snapshot.ndjson
+	compose exec -T -u paperless webserver rm -f /tmp/search-snapshot.ndjson
+}
+
 # Rebuilds the index from Paperless data. Optional arguments name a command to
 # run while publication is paused.
 rebuild() {
@@ -28,17 +34,17 @@ rebuild() {
 	run=$(compose exec -T webserver python3 -c 'import uuid; print(uuid.uuid4().hex)' | tr -d '\r')
 	mkdir -p .local/rebuild
 
+	# Fails, and leaves it alone, if another or unresolved rebuild holds the pause.
 	manage search_publication_barrier engage
 	# Until the switch starts, a failure only needs publication to resume.
-	trap 'manage search_publication_barrier release' EXIT
-	compose exec -T -u paperless webserver rm -f /tmp/search-snapshot.ndjson
+	trap 'discard_snapshot; manage search_publication_barrier release' EXIT
+	discard_snapshot
 	export_output=$(manage search_projection_export \
 		--output /tmp/search-snapshot.ndjson --key-file /run/search-local/snapshot-key | tr -d '\r')
 	echo "$export_output"
 	digest=$(sed -n 's/^sha256=//p' <<<"$export_output")
 	signature=$(sed -n 's/^signature=//p' <<<"$export_output")
 	compose exec -T webserver cat /tmp/search-snapshot.ndjson > .local/rebuild/snapshot.ndjson
-	compose exec -T -u paperless webserver rm /tmp/search-snapshot.ndjson
 	chmod 644 .local/rebuild/snapshot.ndjson
 
 	search_admin --reconstruct "$run" "paperless-rebuild-$run" \
@@ -50,11 +56,12 @@ rebuild() {
 	search_admin --activate-reconstruction "$run" /rebuild/snapshot.ndjson "$digest" \
 		--mode authoritative --confirm-publication-paused --confirm-integrity-reviewed ||
 		{
+			discard_snapshot
 			echo "Activation failed. Publication stays paused: check --activation-status $run" >&2
 			exit 1
 		}
 	manage search_publication_barrier release
-	rm .local/rebuild/snapshot.ndjson
+	discard_snapshot
 	echo "REBUILD_RUN=$run"
 	REBUILD_RUN=$run
 }
@@ -103,6 +110,10 @@ up() {
 	build_acl
 	compose build search-api webserver
 	compose run --rm provision
+	compose up -d --wait --wait-timeout 600 elasticsearch
+	compose exec -T elasticsearch curl -fsS -o /dev/null \
+		http://localhost:9200/_alias/paperless-search-read 2>/dev/null ||
+		compose run --rm search-init
 	compose up -d --wait --wait-timeout 600
 	echo "Paperless: http://127.0.0.1:${SEARCH_LOCAL_PORT:-28000} (user admin," \
 		"password in docker/search-local/.local/secrets/paperless-admin-password)"

@@ -114,8 +114,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+  # Run once by "stack.sh up". After a rebuild the aliases name another index,
+  # and the initializer refuses to move them.
   search-init:
     !!merge <<: *search
+    profiles: [tools]
     pull_policy: never
     command: [--initialize-search-index]
     depends_on:
@@ -154,8 +157,8 @@ services:
     depends_on:
       search-broker:
         condition: service_healthy
-      search-init:
-        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
       keycloak:
         condition: service_healthy
     healthcheck: &tls-port-healthcheck

@@ -66,7 +66,9 @@ docker compose -f compose.yaml exec -u paperless webserver \
 
 Si algo falla antes de activar, la publicación se reanuda sola y sigue el índice
 anterior. Si falla la activación, queda pausada: revisa
-`--activation-status` antes de continuar.
+`--activation-status` antes de continuar. Mientras haya una pausa, `rebuild` se
+niega a empezar para no liberar la de otra operación; para quitarla a mano usa
+`search_publication_barrier release`.
 
 ## Qué funciona
 
