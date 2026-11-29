@@ -6,19 +6,25 @@ goes through the public Paperless API.
 
     smoke_test.py search        with the whole stack running
     smoke_test.py unavailable   with Search Service stopped
+
+Search is only fed by the Paperless publisher (Celery Beat and worker). The
+rebuild and broker phases are driven by "bash stack.sh qualify".
 """
 
+# Models can only be imported after django.setup().
+# ruff: noqa: E402
+
 import io
+import os
 import sys
 import time
 import uuid
 import zipfile
 
-# isort: off
-# Importing the seed also configures Django, so it must stay first.
-from seed_search_events import publish_deletes
-from seed_search_events import publish_upserts
-# isort: on
+import django
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "paperless.settings")
+django.setup()
 
 import httpx
 from django.contrib.auth.models import Group
@@ -28,6 +34,9 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 
 from documents.models import Document
+from documents.search_projection import barrier
+from documents.search_projection import delivery
+from documents.search_projection_models import SearchProjectionEvent
 
 _API = "http://localhost:8000/api"
 _SEARCH_PARAMS = ("query", "text", "title_search")
@@ -45,6 +54,15 @@ def wait_for(label: str, read, expected, timeout: float = 120):
     while (actual := read()) != expected and time.monotonic() < deadline:
         time.sleep(1)
     check(label, actual, expected)
+
+
+def unpublished() -> int:
+    states = delivery.status()["states"]
+    return sum(states[state] for state in ("pending", "in_flight", "failed", "blocked"))
+
+
+def wait_for_publication() -> None:
+    wait_for("Celery publishes every pending event", unpublished, 0)
 
 
 def client_for(user: User) -> httpx.Client:
@@ -273,13 +291,12 @@ def check_sharing(
     alice_user.groups.add(group)
     private = f"{word}bob"
     # Search keeps the viewers of the last publication, so each case needs its
-    # own document: only publishing it can make its word reach alice.
+    # own document: only republishing it can make its word reach alice.
     for target, name, grant in (
         ("user", "bob-today", {"users": [alice_user.pk]}),
         ("group", "bob-old", {"groups": [group.pk]}),
     ):
         grant_view(admin, ids[name], **grant)
-        publish_upserts(Document.objects.filter(pk=ids[name]))
         wait_for(
             f"a document shared with a {target} gets its word suggested to alice",
             lambda: completions(alice, private),
@@ -287,7 +304,7 @@ def check_sharing(
         )
         for label, visible in (
             (f"sharing with a {target} shows the document", True),
-            # Nothing is republished: Paperless applies the revocation itself
+            # Paperless applies the revocation itself, before it is republished
             (f"revoking from the {target} removes the document", False),
         ):
             if not visible:
@@ -317,13 +334,6 @@ def search_phase() -> None:
     owned = {
         name: sorted([ids[f"{name}-today"], ids[f"{name}-old"]]) for name in clients
     }
-    check(
-        "nothing is searchable before publishing (so the local index is not used)",
-        listed(admin, query=word),
-        [],
-    )
-
-    publish_upserts(documents)
     wait_for(
         "superuser sees the candidates of both users",
         lambda: listed(admin, query=word),
@@ -342,6 +352,7 @@ def search_phase() -> None:
             titles(owned[name]),
         )
 
+    wait_for_publication()
     check_isolation(admin, clients, word, ids)
     alice = clients["alice"]
     check_sharing(admin, alice, word, ids)
@@ -351,22 +362,32 @@ def search_phase() -> None:
         [ids["alice-today"]],
     )
 
-    deleted = ids["alice-old"]
-    publish_deletes([deleted])
+    trashed = ids["alice-old"]
+    admin.delete(f"/documents/{trashed}/").raise_for_status()
     wait_for(
-        "deleted event removes the result from the list",
-        lambda: listed(alice, query=word),
+        "Search is told that a trashed document is gone",
+        lambda: (
+            SearchProjectionEvent.objects.filter(root_id=trashed)
+            .order_by("-revision")
+            .values_list("deleted", flat=True)
+            .first()
+        ),
+        expected=True,
+    )
+    wait_for_publication()
+    check(
+        "the trashed document leaves the list",
+        listed(alice, query=word),
         [ids["alice-today"]],
     )
-    check(
-        "deleted event removes it from bulk selection",
-        selected(alice, query=word),
-        titles([ids["alice-today"]]),
-    )
-    check(
-        "the document itself still exists in Paperless",
-        alice.get(f"/documents/{deleted}/").status_code,
-        200,
+    admin.post(
+        "/trash/",
+        json={"action": "restore", "documents": [trashed]},
+    ).raise_for_status()
+    wait_for(
+        "restoring publishes it again",
+        lambda: listed(alice, query=word),
+        sorted([ids["alice-today"], trashed]),
     )
 
 
@@ -428,12 +449,6 @@ def ranking_phase() -> None:
                 users=[alice_user.pk],
             )
 
-        check(
-            "ranking fixtures published",
-            publish_upserts(documents),
-            5,
-        )
-
         wait_for(
             "all alpha roots indexed and visible to Alice",
             lambda: listed(alice, text=alpha),
@@ -457,9 +472,10 @@ def ranking_phase() -> None:
             ),
         )
 
-        check(
+        wait_for_publication()
+        wait_for(
             "initial authorized ranking",
-            completions(alice, prefix, limit=2),
+            lambda: completions(alice, prefix, limit=2),
             [alpha, beta],
         )
 
@@ -469,7 +485,9 @@ def ranking_phase() -> None:
             [alpha],
         )
 
-        # Deliberately leave the indexed permission projection stale.
+        # Deliberately leave the indexed permission projection stale: the
+        # publication barrier holds the revocations back.
+        barrier.engage()
         for document_id in shared:
             grant_view(admin, document_id)
 
@@ -507,6 +525,9 @@ def ranking_phase() -> None:
             completions(admin, prefix, limit=2),
             [alpha, beta],
         )
+
+        barrier.release()
+        wait_for_publication()
 
     print(f"RANKING_PREFIX={prefix}")
 
@@ -556,8 +577,111 @@ def unavailable_phase() -> None:
         check(f"{label} with Search stopped", response.status_code, 503)
 
 
+def titled(word: str, suffix: str) -> int:
+    return Document.objects.get(title=f"{word}-{suffix}").pk
+
+
+def preexisting_phase() -> None:
+    """Run with capture off: this document gets no event."""
+    word = sys.argv[2]
+    document = Document.objects.create(
+        title=f"{word}-preexisting",
+        content=f"{word}old",
+        checksum=uuid.uuid4().hex,
+        mime_type="text/plain",
+    )
+    check(
+        "a pre-existing document has no event",
+        SearchProjectionEvent.objects.filter(root_id=document.pk).exists(),
+        expected=False,
+    )
+
+
+def before_rebuild_phase() -> None:
+    word = sys.argv[2]
+    admin = client_for(User.objects.get(username="admin"))
+    upload(admin, f"{word}-live", f"{word}before", timezone.localdate().isoformat())
+    wait_for(
+        "a new upload is published and searchable",
+        lambda: len(listed(admin, text=f"{word}before")),
+        1,
+    )
+    check(
+        "the pre-existing document is not searchable yet",
+        listed(admin, text=f"{word}old"),
+        [],
+    )
+
+
+def during_rebuild_phase() -> None:
+    """Publication is paused and the replacement index is built."""
+    word = sys.argv[2]
+    admin = client_for(User.objects.get(username="admin"))
+    live = titled(word, "live")
+    admin.patch(
+        f"/documents/{live}/",
+        json={"content": f"{word}after"},
+    ).raise_for_status()
+    time.sleep(8)  # Several publisher ticks.
+    check("the change is accepted but held back", unpublished() > 0, expected=True)
+    check("the old index is still served", listed(admin, text=f"{word}after"), [])
+
+
+def after_rebuild_phase() -> None:
+    word = sys.argv[2]
+    admin = client_for(User.objects.get(username="admin"))
+    check("publication resumed", barrier.current(), None)
+    wait_for(
+        "the change made during the rebuild reaches the new index",
+        lambda: listed(admin, text=f"{word}after"),
+        [titled(word, "live")],
+    )
+    check(
+        "the replaced content is gone",
+        listed(admin, text=f"{word}before"),
+        [],
+    )
+    check(
+        "the backfilled pre-existing document is searchable",
+        listed(admin, text=f"{word}old"),
+        [titled(word, "preexisting")],
+    )
+    wait_for_publication()
+
+
+def broker_down_phase() -> None:
+    word = sys.argv[2]
+    admin = client_for(User.objects.get(username="admin"))
+    admin.patch(
+        f"/documents/{titled(word, 'live')}/",
+        json={"content": f"{word}outage"},
+    ).raise_for_status()
+    wait_for(
+        "the publisher keeps the event and records why",
+        lambda: "broker_unavailable" in delivery.status()["errors"],
+        expected=True,
+    )
+
+
+def broker_restored_phase() -> None:
+    word = sys.argv[2]
+    admin = client_for(User.objects.get(username="admin"))
+    wait_for(
+        "the kept event is delivered after the broker returns",
+        lambda: listed(admin, text=f"{word}outage"),
+        [titled(word, "live")],
+    )
+    wait_for_publication()
+
+
 if __name__ == "__main__":
     phases = {
+        "preexisting": preexisting_phase,
+        "before_rebuild": before_rebuild_phase,
+        "during_rebuild": during_rebuild_phase,
+        "after_rebuild": after_rebuild_phase,
+        "broker_down": broker_down_phase,
+        "broker_restored": broker_restored_phase,
         "search": search_phase,
         "unavailable": unavailable_phase,
         "ranking": ranking_phase,

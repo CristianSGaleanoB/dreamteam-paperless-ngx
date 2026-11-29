@@ -93,15 +93,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 60
-  # Valkey for the Search stream. Search shares this network namespace because
-  # its consumer only accepts a plaintext broker on loopback (Development).
+  # Valkey for the Search stream: TLS only, with one ACL user per identity.
   search-broker:
     image: valkey/valkey:9-alpine
-    networks:
-      default:
-        aliases: [search]
+    command: >-
+      valkey-server
+      --port 0
+      --tls-port 6379
+      --tls-cert-file /certs/server.crt
+      --tls-key-file /certs/server.key
+      --tls-ca-cert-file /certs/ca.crt
+      --tls-auth-clients no
+      --aclfile /run/search-broker.acl
+      --appendonly yes
+    volumes:
+      - ./.local/certs:/certs:ro
+      - ./.local/secrets/search-broker.acl:/run/search-broker.acl:ro
     healthcheck:
-      test: [CMD, valkey-cli, ping]
+      test: [CMD, valkey-cli, --tls, --cacert, /certs/ca.crt, ping]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -115,7 +124,9 @@ services:
   search-api:
     !!merge <<: *search
     build: ../../../search-service
-    network_mode: service:search-broker
+    networks:
+      default:
+        aliases: [search]
     environment:
       !!merge <<: *search-environment
       SearchAuthentication__Enabled: "true"
@@ -125,14 +136,21 @@ services:
       SearchAuthentication__ClientId: paperless-acl-search
       SearchAuthentication__QueryTimeZone: *time-zone
       IndexingConsumer__Enabled: "true"
-      IndexingConsumer__Host: 127.0.0.1
-      IndexingConsumer__Tls: "false"
-      IndexingConsumer__AllowInsecureLocal: "true"
+      IndexingConsumer__Host: search-broker
+      IndexingConsumer__Tls: "true"
+      IndexingConsumer__TlsHost: search-broker
+      IndexingConsumer__Username: search-consumer
+      # Used by "stack.sh rebuild", which runs the reconstruction commands.
+      Reconstruction__SnapshotKeyFile: /run/snapshot-key
       IndexingConsumer__Consumer: search-local
       IndexingConsumer__PollMilliseconds: "500"
     env_file:
       - path: ./.local/env/search.env
         required: false
+    volumes:
+      - ./.local/certs:/certs:ro
+      - ./.local/secrets/search-snapshot-key:/run/snapshot-key:ro
+      - ./.local/rebuild:/rebuild:ro
     depends_on:
       search-broker:
         condition: service_healthy
@@ -186,7 +204,21 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
-  # The stock image with this branch's src/ copied over it. SQLite database.
+  paperless-db:
+    image: postgres:18.4
+    environment:
+      POSTGRES_USER: paperless
+      POSTGRES_DB: paperless
+    env_file:
+      - path: ./.local/env/paperless-db.env
+        required: false
+    healthcheck:
+      test: [CMD, pg_isready, -U, paperless]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  # The stock image with this branch's src/ copied over it. Its own Celery Beat
+  # and worker run the Search publisher.
   webserver:
     image: claude-search-local/paperless:dev
     build:
@@ -203,6 +235,19 @@ services:
       PAPERLESS_REDIS: redis://paperless-broker:6379
       PAPERLESS_TIME_ZONE: *time-zone
       PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: paperless-db
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_SEARCH_PROJECTION_ENABLED: "true"
+      PAPERLESS_SEARCH_PUBLISHER_ENABLED: "true"
+      PAPERLESS_SEARCH_PUBLISHER_HOST: search-broker
+      PAPERLESS_SEARCH_PUBLISHER_USERNAME: search-publisher
+      PAPERLESS_SEARCH_PUBLISHER_PASSWORD_FILE: /run/search-local/publisher-password
+      PAPERLESS_SEARCH_PUBLISHER_CA_FILE: /run/search-local/ca.crt
+      PAPERLESS_SEARCH_PUBLISHER_POLL_SECONDS: "2"
+      PAPERLESS_SEARCH_PUBLISHER_BATCH_SIZE: "100"
+      PAPERLESS_SEARCH_PUBLISHER_MAX_BACKOFF_SECONDS: "20"
       PAPERLESS_SEARCH_ACL_ENABLED: "true"
       PAPERLESS_SEARCH_ACL_URL: https://acl:8443
       PAPERLESS_SEARCH_ACL_AUTHORITY: *authority
@@ -215,10 +260,16 @@ services:
     volumes:
       - ./.local/certs/ca.crt:/run/search-local/ca.crt:ro
       - ./.local/secrets/django-search-secret:/run/search-local/django-search-secret:ro
-      # Dev-only seed and smoke test.
+      - ./.local/secrets/search-publisher-password:/run/search-local/publisher-password:ro
+      - ./.local/secrets/search-snapshot-key:/run/search-local/snapshot-key:ro
+      # Dev-only smoke test.
       - ./dev:/opt/search-local:ro
     depends_on:
       paperless-broker:
+        condition: service_healthy
+      paperless-db:
+        condition: service_healthy
+      search-broker:
         condition: service_healthy
       acl:
         condition: service_healthy
