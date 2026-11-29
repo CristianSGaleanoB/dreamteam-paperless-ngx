@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 
 import pytest
+from django.core.management import CommandError
 from django.core.management import call_command
 from django.db import connection
 from django.db import connections
@@ -31,7 +32,10 @@ def test_engaged_barrier_pauses_publication_without_losing_events(config):
     assert sent == []
     assert delivery.status()["states"]["pending"] == 1
     assert delivery.status()["barrier"] == str(first.boundary)
-    assert barrier.engage().boundary == first.boundary  # Repeating keeps it.
+    # A second operation must not take over, and later release, this pause.
+    with pytest.raises(barrier.BarrierEngaged):
+        barrier.engage()
+    assert barrier.current().boundary == first.boundary
 
     assert barrier.release()
     publish(config, send=lambda _, envelope: sent.append(envelope) or "1-0")
@@ -51,6 +55,9 @@ def test_command_engages_reports_and_releases():
     assert run("status") == "released"
     engaged = run("engage")
     assert engaged == f"engaged boundary={barrier.current().boundary}"
+    assert run("status") == engaged
+    with pytest.raises(CommandError, match="already paused"):
+        run("engage")
     assert run("status") == engaged
     assert run("release") == "released"
     assert barrier.current() is None

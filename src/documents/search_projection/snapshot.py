@@ -124,6 +124,9 @@ def write(destination: Path, key: bytes, lines) -> tuple[str, str]:
                 output.write(record)
                 digest.update(record)
                 signature.update(record)
+    except OSError:
+        destination.unlink(missing_ok=True)
+        raise SnapshotError("The snapshot file cannot be written") from None
     except BaseException:
         destination.unlink(missing_ok=True)
         raise

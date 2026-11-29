@@ -1,4 +1,5 @@
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
 
 from documents.search_projection import barrier
 
@@ -11,7 +12,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         if options["action"] == "engage":
-            barrier.engage()
+            try:
+                barrier.engage()
+            except barrier.BarrierEngaged as error:
+                raise CommandError(str(error)) from None
         elif options["action"] == "release":
             barrier.release()
         engaged = barrier.current()

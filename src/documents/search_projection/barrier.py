@@ -15,6 +15,10 @@ from documents.search_projection_models import SearchPublicationBarrier
 LOCK = "paperless.search:publication-barrier"
 
 
+class BarrierEngaged(Exception):
+    pass
+
+
 def lock_barrier(*, exclusive: bool) -> None:
     """Order claims against engagement until the current transaction ends."""
     if connection.vendor != "postgresql":
@@ -32,13 +36,15 @@ def current() -> SearchPublicationBarrier | None:
 @transaction.atomic
 @authoritative_reads()
 def engage() -> SearchPublicationBarrier:
-    """Return once no claim can still hand out an event newer than this point."""
+    """Return once no claim can still hand out an event newer than this point.
+
+    The caller owns the pause. An existing one belongs to another operation,
+    which may be unresolved, so it is never taken over.
+    """
     lock_barrier(exclusive=True)
-    engaged, _ = SearchPublicationBarrier.objects.get_or_create(
-        id=1,
-        defaults={"boundary": uuid4()},
-    )
-    return engaged
+    if current():
+        raise BarrierEngaged("Publication is already paused by another operation")
+    return SearchPublicationBarrier.objects.create(id=1, boundary=uuid4())
 
 
 @transaction.atomic

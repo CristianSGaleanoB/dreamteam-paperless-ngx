@@ -101,6 +101,22 @@ def test_never_overwrites_and_removes_partial_files(tmp_path, monkeypatch):
     assert not partial.exists()
 
 
+def test_a_failed_write_is_reported_and_leaves_no_file(tmp_path, monkeypatch):
+    seed()
+    barrier.engage()
+    destination = tmp_path / "snapshot.ndjson"
+
+    def full_disk(*args):
+        yield b"{}"  # Fails after the file exists.
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(snapshot, "records", full_disk)
+
+    with pytest.raises(snapshot.SnapshotError, match="written"):
+        snapshot.export(destination, KEY)
+    assert not destination.exists()
+
+
 def test_command_reconciles_then_exports(tmp_path):
     doc = Document.objects.create(title="pre-existing", checksum="a")
     key = tmp_path / "key"
