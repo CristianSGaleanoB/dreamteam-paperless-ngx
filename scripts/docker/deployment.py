@@ -221,6 +221,7 @@ def setup():
                 "PAPERLESS_REMOTE_OCR_ENGINE=",
                 "PAPERLESS_REMOTE_OCR_API_KEY=",
                 "PAPERLESS_REMOTE_OCR_ENDPOINT=",
+                "PAPERLESS_CORS_ALLOWED_HOSTS=http://127.0.0.1:3000,http://localhost:5173",
                 f"USERMAP_UID={os.getuid()}",
                 f"USERMAP_GID={os.getgid()}",
                 "",
