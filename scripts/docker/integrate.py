@@ -29,7 +29,7 @@ def example(path):
     )
 
 
-def django_config(pin, cloud, *, cloud_pin=None):
+def django_config(pin, cloud, *, cloud_pin=None, search=False):
     values = {
         k: v
         for k, v in example(dev.REPO / ".env.example").items()
@@ -53,6 +53,24 @@ def django_config(pin, cloud, *, cloud_pin=None):
             cloud_pin if cloud_pin is not None else pin if cloud else ""
         ),
     )
+    if search:
+        values.update(
+            PAPERLESS_SEARCH_ACL_ENABLED="true",
+            PAPERLESS_SEARCH_ACL_URL="https://acl:8443",
+            PAPERLESS_SEARCH_ACL_AUTHORITY="https://keycloak:18443/realms/ocr-svc6",
+            PAPERLESS_SEARCH_ACL_SECRET_FILE="/run/sd6-connector/search-oauth-secret",
+            PAPERLESS_SEARCH_ACL_CA_FILE="/run/ocr-public/ca.pem",
+            PAPERLESS_SEARCH_ACL_TIMEOUT_SECONDS="15",
+            PAPERLESS_SEARCH_ACL_MAXIMUM_CANDIDATES="10000",
+            PAPERLESS_SEARCH_PROJECTION_ENABLED="true",
+            PAPERLESS_SEARCH_PUBLISHER_ENABLED="true",
+            PAPERLESS_SEARCH_PUBLISHER_HOST="search-broker",
+            PAPERLESS_SEARCH_PUBLISHER_PORT="6379",
+            PAPERLESS_SEARCH_PUBLISHER_TLS="true",
+            PAPERLESS_SEARCH_PUBLISHER_USERNAME="search_publisher",
+            PAPERLESS_SEARCH_PUBLISHER_PASSWORD_FILE="/run/sd6-connector/search-publisher-password",
+            PAPERLESS_SEARCH_PUBLISHER_CA_FILE="/run/ocr-public/ca.pem",
+        )
     if cloud:
         values.update(
             PAPERLESS_OCR_CLEAN="none",
@@ -63,7 +81,7 @@ def django_config(pin, cloud, *, cloud_pin=None):
     return values
 
 
-def acl_config(connector, pin, cloud, cloud_pins=None):
+def acl_config(connector, pin, cloud, cloud_pins=None, *, search=False):
     values = example(dev.REPO / "PaperlessAcl/.env.example")
     values.update(
         ASPNETCORE_ENVIRONMENT="Production",
@@ -79,7 +97,45 @@ def acl_config(connector, pin, cloud, cloud_pins=None):
     )
     for index, digest in enumerate(cloud_pins or ([pin] if cloud else [])):
         values[f"Acl__G5__Runtime__CloudPolicyDigests__{index}"] = digest
+    if search:
+        # The ACL Search adapter only accepts the secret as a config value
+        # (no *File variant exists); acl.env is 0600 generated state, and the
+        # scripts never print resolved configuration. A file variant would be
+        # hardening work inside PaperlessAcl, not here.
+        values.update(
+            Acl__Search__Enabled="true",
+            Acl__Search__BaseUrl="https://search-api:8443",
+            Acl__Search__RequestTimeout="00:00:30",
+            Acl__Search__MaxResponseBytes="4194304",
+            Acl__Search__Authentication__Enabled="true",
+            Acl__Search__Authentication__TokenEndpoint="https://keycloak:18443/realms/ocr-svc6/protocol/openid-connect/token",
+            Acl__Search__Authentication__ClientId="paperless-acl-search",
+            Acl__Search__Authentication__ClientSecret=connector["acl_search_secret"],
+            Acl__Search__Authentication__Scope="search.query",
+            Acl__SearchInbound__Enabled="true",
+            Acl__SearchInbound__Authority="https://keycloak:18443/realms/ocr-svc6",
+            Acl__SearchInbound__Audience="paperless-search-acl",
+            Acl__SearchInbound__ClientId="paperless-django-search",
+            Acl__SearchInbound__DispatchScope="search.request",
+            Acl__SearchInbound__ClockSkewSeconds="30",
+            Acl__SearchInbound__MetadataTimeoutSeconds="10",
+            Acl__SearchInbound__RefreshIntervalSeconds="60",
+            Acl__SearchInbound__AutomaticRefreshIntervalSeconds="3600",
+        )
     return values
+
+
+SEARCH_CONNECTOR_KEYS = (
+    "django_search_secret",
+    "acl_search_secret",
+    "search_publisher_password",
+    "search_stream",
+)
+
+
+def search_capable(connector):
+    """True when the OCR state was provisioned with unified Search (US-55)."""
+    return all(connector.get(key) for key in SEARCH_CONNECTOR_KEYS)
 
 
 def integration_values(ocr, pin, connector, local_pin=None):
@@ -100,6 +156,8 @@ def integration_values(ocr, pin, connector, local_pin=None):
         SD6_OCR_G5_NETWORK=project + "_g5",
         SD6_OCR_IAM_NETWORK=project + "_iam",
     )
+    if search_capable(connector):
+        values["SD6_OCR_SEARCH_NETWORK"] = project + "_search"
     return values
 
 
@@ -109,9 +167,18 @@ def write_config(ocr, provider, pin, connector, cloud, binding=None):
         cloud_pin=pin if cloud else "",
         cloud_policy_digests=[pin] if cloud else [],
     )
+    search = search_capable(connector)
     contents = [
-        ("connector.env", django_config(pin, cloud, cloud_pin=binding["cloud_pin"])),
-        ("acl.env", acl_config(connector, pin, cloud, binding["cloud_policy_digests"])),
+        (
+            "connector.env",
+            django_config(pin, cloud, cloud_pin=binding["cloud_pin"], search=search),
+        ),
+        (
+            "acl.env",
+            acl_config(
+                connector, pin, cloud, binding["cloud_policy_digests"], search=search
+            ),
+        ),
         (
             "integration-compose.env",
             integration_values(ocr, pin, connector, binding["local_pin"]),
@@ -124,14 +191,20 @@ def write_config(ocr, provider, pin, connector, cloud, binding=None):
             dev.STATE / name,
             "".join(f"{k}='{v}'\n" for k, v in content.items()),
         )
+    tracked = [
+        "connector.env",
+        "acl.env",
+        "integration-compose.env",
+        "connector/oauth-secret",
+    ]
+    if search:
+        tracked += [
+            "connector/search-oauth-secret",
+            "connector/search-publisher-password",
+        ]
     files = {
         name: hashlib.sha256((dev.STATE / name).read_bytes()).hexdigest()
-        for name in [
-            "connector.env",
-            "acl.env",
-            "integration-compose.env",
-            "connector/oauth-secret",
-        ]
+        for name in tracked
     }
     atomic_write(
         dev.STATE / "integration.json",
@@ -143,11 +216,29 @@ def write_config(ocr, provider, pin, connector, cloud, binding=None):
                 files=files,
                 local_pin=binding["local_pin"],
                 cloud_pin=binding["cloud_pin"],
+                search=search,
             ),
             indent=2,
         )
         + "\n",
     )
+
+
+def ensure_search_secrets(private, connector):
+    for name, key in (
+        ("search-oauth-secret", "django_search_secret"),
+        ("search-publisher-password", "search_publisher_password"),
+    ):
+        path = private / name
+        if path.is_file():
+            continue
+        path.write_text(connector[key])
+        path.chmod(0o600)
+        subprocess.run(
+            ["setfacl", "-m", "u:1654:r", str(path)],
+            check=True,
+            capture_output=True,
+        )
 
 
 def atomic_write(path, content):
@@ -219,6 +310,7 @@ def main():
             "Integration-only ACL source build requires sibling ocr-service; standalone Paperless does not",
         )
     private = dev.STATE / "connector"
+    search = search_capable(connector)
     if (dev.STATE / "integration.json").exists():
         existing = json.loads((dev.STATE / "integration.json").read_text())
         if existing["ocr_state"] != str(ocr) or (
@@ -227,9 +319,15 @@ def main():
             raise RuntimeError(
                 "Existing integration binding differs; no automatic credential or engine replacement",
             )
+        if search:
+            ensure_search_secrets(private, connector)
         write_config(ocr, provider, pin, connector, cloud, binding)
         dev.config()
         report_capability(binding)
+        if search and not existing.get("search"):
+            sys.stdout.write(
+                "Unified Search enabled on this integration; recreate webserver and ACL to apply it\n",
+            )
         sys.stdout.write(
             "Existing integration refreshed from repository templates; no service changed\n",
         )
@@ -248,6 +346,8 @@ def main():
         check=True,
         capture_output=True,
     )
+    if search:
+        ensure_search_secrets(private, connector)
     write_config(ocr, provider, pin, connector, cloud, binding)
     dev.config()
     report_capability(binding)
