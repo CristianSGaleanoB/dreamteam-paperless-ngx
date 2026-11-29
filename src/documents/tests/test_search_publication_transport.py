@@ -95,9 +95,12 @@ def test_tls_client_uses_dedicated_verified_credentials(config, tmp_path, monkey
     import ssl
     from pathlib import Path
 
+    import certifi
+
     password = tmp_path / "test-password"
     password.write_bytes(b"synthetic\n")
-    ca = Path(ssl.get_default_verify_paths().cafile)
+    # Standalone Python builds have no default CA file.
+    ca = Path(ssl.get_default_verify_paths().cafile or certifi.where())
     for key, value in {
         "USERNAME": "publisher",
         "PASSWORD_FILE": str(password),
