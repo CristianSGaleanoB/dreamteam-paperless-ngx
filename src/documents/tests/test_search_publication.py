@@ -183,7 +183,6 @@ def test_migration_backfills_historical_events():
     from django.db.migrations.executor import MigrationExecutor
 
     previous = [("documents", "0030_search_projection_events")]
-    target = [("documents", "0031_search_projection_delivery")]
     executor = MigrationExecutor(connection)
     executor.migrate(previous)
     try:
@@ -198,7 +197,9 @@ def test_migration_backfills_historical_events():
             envelope=b"historical bytes",
         )
     finally:
-        MigrationExecutor(connection).migrate(target)
+        # Restore later migrations too, for the rest of the session.
+        restore = MigrationExecutor(connection)
+        restore.migrate(restore.loader.graph.leaf_nodes("documents"))
     row = Delivery.objects.get(pk=pk)
     assert row.state == Delivery.State.PENDING and row.attempt_count == 0
     assert bytes(row.event.envelope) == b"historical bytes"

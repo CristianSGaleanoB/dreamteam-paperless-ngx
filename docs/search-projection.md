@@ -176,6 +176,16 @@ memory policy for the required recovery objective. Monitor disk and memory on
 both systems. Events, deliveries and stream entries accumulate without a
 publisher retention or trimming policy.
 
+### Pausing publication
+
+```bash
+.venv/bin/python src/manage.py search_publication_barrier engage
+.venv/bin/python src/manage.py search_publication_barrier status
+.venv/bin/python src/manage.py search_publication_barrier release
+```
+
+The barrier is one durable row (migration 0032). While it is engaged no delivery is claimed. Document writes, capture and the delivery store continue normally, so searches are stale rather than unavailable. Engaging waits for claims in progress: an event handed out afterwards cannot be newer than the barrier. `search_publication_status` reports the boundary under `barrier`. Release it after the index activation, or after abandoning a reconstruction.
+
 ### Settings
 
 All names in this table start with `PAPERLESS_SEARCH_PUBLISHER_`.

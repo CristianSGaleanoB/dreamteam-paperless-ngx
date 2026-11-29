@@ -10,6 +10,7 @@ from django.db.models import Min
 from django.db.models import Q
 from django.utils import timezone
 
+from documents.search_projection import barrier
 from documents.search_projection.projection import authoritative_reads
 from documents.search_projection_models import SearchProjectionDelivery as Delivery
 from documents.search_projection_models import SearchProjectionEvent
@@ -33,6 +34,9 @@ def require_autocommit():
 def claim(config, clock=timezone.now):
     require_autocommit()
     with transaction.atomic():
+        barrier.lock_barrier(exclusive=False)
+        if barrier.current():
+            return None
         row = (
             Delivery.objects.select_for_update(skip_locked=True)
             .filter(eligible(clock()))
@@ -137,7 +141,9 @@ def status():
         "oldest"
     ]
     counts = dict(rows.values_list("state").annotate(total=Count("pk")))
+    engaged = barrier.current()
     return {
+        "barrier": str(engaged.boundary) if engaged else None,
         "states": {state.value: counts.get(state.value, 0) for state in State},
         "oldest_unpublished_seconds": max(0, (now - oldest).total_seconds())
         if oldest

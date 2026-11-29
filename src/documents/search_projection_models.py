@@ -136,3 +136,23 @@ class SearchProjectionDelivery(models.Model):
 
     def __str__(self):
         return f"Search delivery {self.pk} ({self.state})"
+
+
+class SearchPublicationBarrier(models.Model):
+    """Present while publication is paused for an index reconstruction."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    boundary = models.UUIDField()
+    engaged_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(id=1),
+                name="search_barrier_singleton",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Search publication barrier {self.boundary}"
