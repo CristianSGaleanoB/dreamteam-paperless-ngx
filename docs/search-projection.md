@@ -6,7 +6,7 @@ Authoritative document mutations and their corresponding Search events are commi
 
 Automatic capture and publication are independently configurable and disabled by default. Legacy Tantivy indexing remains operational.
 
-Authoritative synchronization of historical documents and controlled index reconstruction are not yet supported by the Paperless producer.
+Pre-existing documents are synchronized by reconciliation. An index reconstruction uses a signed snapshot of the ledger taken behind a publication barrier.
 
 ## Projection and contracts
 
@@ -185,6 +185,23 @@ publisher retention or trimming policy.
 ```
 
 The barrier is one durable row (migration 0032). While it is engaged no delivery is claimed. Document writes, capture and the delivery store continue normally, so searches are stale rather than unavailable. Engaging waits for claims in progress: an event handed out afterwards cannot be newer than the barrier. `search_publication_status` reports the boundary under `barrier`. Release it after the index activation, or after abandoning a reconstruction.
+
+## Rebuilding the Search index
+
+1. `search_publication_barrier engage` pauses publication.
+2. Export the snapshot. The key file holds at least 32 random bytes and is shared only with the Search operator.
+
+   ```bash
+   .venv/bin/python src/manage.py search_projection_export --output "$SNAPSHOT" --key-file "$KEY_FILE"
+   ```
+
+   The command reconciles first, then reads the ledger in one REPEATABLE READ transaction. It refuses to run without the barrier, refuses an incomplete ledger, never overwrites a file and removes partial files. It prints `boundary`, `roots`, `sha256` and `signature` (HMAC-SHA256 of the file).
+3. Reconstruct and activate in Search Service with that file, digest and signature, in authoritative mode. See `docs/reconstruction/README.md` in search-service.
+4. `search_publication_barrier release`. Events recorded since the barrier reach the new generation. Events delivered twice are reported by Search as duplicates.
+
+If a step fails, release the barrier: the previous generation keeps receiving every pending event.
+
+The snapshot holds one event per known root, including DELETE tombstones, using the stored envelope bytes. It contains document text and personal metadata. Protect it like a database backup and delete it after the activation. The Search reader accepts at most 100,000 roots and 256 MiB.
 
 ### Settings
 
