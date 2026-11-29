@@ -28,12 +28,14 @@ from django_softdelete.models import SoftDeleteModel
 
 from documents import ocr_coordination_models
 from documents import ocr_delivery_models
+from documents import search_projection_models
 from documents.data_models import DocumentSource
 from documents.ocr_writer_hooks import DeletedDocumentManager
 from documents.ocr_writer_hooks import DocumentManager
 from documents.ocr_writer_hooks import GlobalDocumentManager
 from documents.ocr_writer_hooks import document_method
 from documents.parsers import get_default_file_extension
+from documents.search_projection.boundaries import document_transaction
 
 # Coordination records stay in Django and are distinct from service-owned job
 # state. Re-exporting them here preserves the existing model discovery surface.
@@ -42,6 +44,9 @@ OcrDeliveryReceipt = ocr_delivery_models.OcrDeliveryReceipt
 OcrMutationTarget = ocr_coordination_models.OcrMutationTarget
 OcrMutation = ocr_coordination_models.OcrMutation
 OcrApplication = ocr_coordination_models.OcrApplication
+SearchProjectionDelivery = search_projection_models.SearchProjectionDelivery
+SearchProjectionEvent = search_projection_models.SearchProjectionEvent
+SearchProjectionRoot = search_projection_models.SearchProjectionRoot
 
 
 class ModelWithOwner(models.Model):
@@ -385,6 +390,7 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         return res
 
     @document_method
+    @document_transaction
     def save(self, *args, **kwargs):
         return super().save(*args, **kwargs)
 
@@ -549,14 +555,17 @@ class Document(SoftDeleteModel, ModelWithOwner):  # type: ignore[django-manager-
         self.tags.add(*tags_to_add)
 
     @document_method
+    @document_transaction
     def hard_delete(self, *args, **kwargs):
         return super().hard_delete(*args, **kwargs)
 
     @document_method
+    @document_transaction
     def restore(self, *args, **kwargs):
         return super().restore(*args, **kwargs)
 
     @document_method
+    @document_transaction
     def delete(
         self,
         *args,

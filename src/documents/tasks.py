@@ -930,3 +930,10 @@ def cleanup_expired_share_link_bundles() -> None:
             )
     if count:
         logger.info("Deleted %s expired share link bundle(s)", count)
+
+
+@shared_task(ignore_result=True)
+def publish_pending_search_events():
+    from documents.search_projection.publisher import publish
+
+    publish(settings.SEARCH_PUBLICATION)
