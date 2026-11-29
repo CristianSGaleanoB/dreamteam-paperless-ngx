@@ -349,6 +349,17 @@ def compose(*args):
             "-f",
             str(REPO / "docker/compose/compose.integration.yaml"),
         ]
+        try:
+            search = bool(
+                json.loads((STATE / "integration.json").read_text()).get("search")
+            )
+        except (OSError, ValueError):
+            search = False
+        if search:
+            result += [
+                "-f",
+                str(REPO / "docker/compose/compose.search.yaml"),
+            ]
     if (STATE / "retained-resources.env").is_file():
         result += [
             "--env-file",
@@ -574,6 +585,29 @@ def main():
                 ),
                 show=True,
             )
+            try:
+                search = bool(
+                    json.loads((STATE / "integration.json").read_text()).get("search")
+                )
+            except (OSError, ValueError):
+                search = False
+            if search:
+                search_settings = "from django.conf import settings; assert settings.SEARCH_ACL is not None and settings.SEARCH_PUBLICATION is not None; print('Search delegation and publication configured')"
+                docker(
+                    *compose(
+                        "exec",
+                        "-T",
+                        "webserver",
+                        "s6-envdir",
+                        "/run/s6/container_environment",
+                        "python3",
+                        "manage.py",
+                        "shell",
+                        "-c",
+                        search_settings,
+                    ),
+                    show=True,
+                )
         sys.stdout.write(
             "PASS: service readiness and HTTP. Document processing requires separate synthetic E2E verification.\n",
         )

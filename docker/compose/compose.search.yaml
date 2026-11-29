@@ -1,0 +1,13 @@
+# Unified Search attachments (US-55). Loaded only when integration.json
+# records search=true (OCR state provisioned with Search). Joins webserver
+# and ACL to the OCR search network so Django reaches the indexing broker
+# and the ACL reaches the Search API. No services, secrets or ports here.
+services:
+  webserver:
+    networks:
+      - ocr-search
+  acl:
+    networks:
+      - ocr-search
+networks:
+  ocr-search: {external: true, name: '${SD6_OCR_SEARCH_NETWORK:?Run scripts/docker/integrate.sh}'}
