@@ -16,7 +16,9 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.PositiveSmallIntegerField(
-                        default=1, primary_key=True, serialize=False,
+                        default=1,
+                        primary_key=True,
+                        serialize=False,
                     ),
                 ),
                 ("boundary", models.UUIDField()),
@@ -26,7 +28,8 @@ class Migration(migrations.Migration):
                 "default_permissions": (),
                 "constraints": [
                     models.CheckConstraint(
-                        condition=models.Q(("id", 1)), name="search_barrier_singleton",
+                        condition=models.Q(("id", 1)),
+                        name="search_barrier_singleton",
                     ),
                 ],
             },

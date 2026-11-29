@@ -55,11 +55,11 @@ rebuild() {
 	trap - EXIT
 	search_admin --activate-reconstruction "$run" /rebuild/snapshot.ndjson "$digest" \
 		--mode authoritative --confirm-publication-paused --confirm-integrity-reviewed ||
-		{
-			discard_snapshot
-			echo "Activation failed. Publication stays paused: check --activation-status $run" >&2
-			exit 1
-		}
+	{
+		discard_snapshot
+		echo "Activation failed. Publication stays paused: check --activation-status $run" >&2
+		exit 1
+	}
 	manage search_publication_barrier release
 	discard_snapshot
 	echo "REBUILD_RUN=$run"
@@ -113,7 +113,7 @@ up() {
 	compose up -d --wait --wait-timeout 600 elasticsearch
 	compose exec -T elasticsearch curl -fsS -o /dev/null \
 		http://localhost:9200/_alias/paperless-search-read 2>/dev/null ||
-		compose run --rm search-init
+	compose run --rm search-init
 	compose up -d --wait --wait-timeout 600
 	echo "Paperless: http://127.0.0.1:${SEARCH_LOCAL_PORT:-28000} (user admin," \
 		"password in docker/search-local/.local/secrets/paperless-admin-password)"

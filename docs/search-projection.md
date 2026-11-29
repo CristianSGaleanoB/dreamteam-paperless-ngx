@@ -12,19 +12,19 @@ Pre-existing documents are synchronized by reconciliation. An index reconstructi
 
 `build_projection(root_id, revision, using=...)` requires positive Int64 identifiers and a live document with no parent. A missing, trashed or historical root raises `Document.DoesNotExist`. The builder reads the authoritative alias afresh, with the ORM read cache bypassed. Callers requiring a coherent snapshot across its multiple queries must coordinate all affected writers.
 
-| Canonical fields | Authoritative source and representation |
-| --- | --- |
-| rootDocumentId, revision | Root PK and the supplied Search revision. |
+| Canonical fields                                                          | Authoritative source and representation                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| rootDocumentId, revision                                                  | Root PK and the supplied Search revision.                                                                                                                                                                                                                             |
 | effectiveContent, effectiveContentVersionId, effectiveContentVersionIndex | The latest live historical row according to `versions_newest_first()`. One query reads its content, PK and index. Numbered versions sort first by descending index (including zero), then ties by descending PK. An unnumbered version retains its PK and null index. |
-| title, originalFilename, checksum, archiveSerialNumber, pageCount | Corresponding root fields. Empty strings, zeroes and nullable columns retain their values. |
-| correspondent, documentType, storagePath | Related names from the root, null for absent relationships. |
-| tags | Names ordered by tag PK. |
-| notes, numNotes | Live root notes ordered by creation time and PK. Each has its original text and the author username or null. Count is the emitted array length. |
-| customFields | Live root instances ordered by field PK and instance PK. Each has its field name and `value_for_search`, including resolved SELECT labels, empty strings, zero and false representations. Only a `None` result omits the entry. |
-| created, modified, added | Root civil date, and UTC RFC 3339 instants with up to six fractional digits. Naive datetimes and invalid local instants fail validation. |
-| ownerId | PK of the Django user who owns the document, or null if unowned. Reflects the root `owner` FK at projection time. |
-| viewerUserIds | Sorted, distinct user PKs holding a direct Guardian `view_document` permission on the root. |
-| viewerGroupIds | Sorted, distinct group PKs holding a direct Guardian `view_document` permission on the root. Group membership is not expanded into user IDs. |
+| title, originalFilename, checksum, archiveSerialNumber, pageCount         | Corresponding root fields. Empty strings, zeroes and nullable columns retain their values.                                                                                                                                                                            |
+| correspondent, documentType, storagePath                                  | Related names from the root, null for absent relationships.                                                                                                                                                                                                           |
+| tags                                                                      | Names ordered by tag PK.                                                                                                                                                                                                                                              |
+| notes, numNotes                                                           | Live root notes ordered by creation time and PK. Each has its original text and the author username or null. Count is the emitted array length.                                                                                                                       |
+| customFields                                                              | Live root instances ordered by field PK and instance PK. Each has its field name and `value_for_search`, including resolved SELECT labels, empty strings, zero and false representations. Only a `None` result omits the entry.                                       |
+| created, modified, added                                                  | Root civil date, and UTC RFC 3339 instants with up to six fractional digits. Naive datetimes and invalid local instants fail validation.                                                                                                                              |
+| ownerId                                                                   | PK of the Django user who owns the document, or null if unowned. Reflects the root `owner` FK at projection time.                                                                                                                                                     |
+| viewerUserIds                                                             | Sorted, distinct user PKs holding a direct Guardian `view_document` permission on the root.                                                                                                                                                                           |
+| viewerGroupIds                                                            | Sorted, distinct group PKs holding a direct Guardian `view_document` permission on the root. Group membership is not expanded into user IDs.                                                                                                                          |
 
 An empty version string supplies effective content. Absent versions and a hypothetical SQL NULL version content fall back to the root, clearing both provenance fields. The current content column is non-null. This choice follows the legacy SQL `Coalesce` and uncached scalar lookup. Some legacy prefetch paths would return a prefetched NULL directly. Root metadata and original Unicode are preserved independently of content provenance. The schema limits the projection to its declared fields. Paperless owns authorization.
 
@@ -155,14 +155,14 @@ delivery. Run Beat and at least one worker serving the normal task queue.
 Publishing can drain an existing backlog with capture off. Search ACL, the OCR
 connector and the Celery broker have independent configuration and credentials.
 
-| From | Result |
-| --- | --- |
-| Pending or due failed | Claim the oldest eligible unlocked row. Increment the attempt count, issue a fresh UUID and commit the lease. |
-| In flight, current token and unexpired lease | A confirmed XADD records its entry ID and acceptance time as published. |
-| In flight, transient error or uncertain reply | Release the lease, schedule a persistent exponential delay with jitter, and end this tick. |
-| Expired in flight | Claim again with a new token; the interrupted attempt still counts. |
-| Permanent envelope error or exhausted budget | Preserve the event and block delivery. A defective individual envelope allows other work to proceed. |
-| Blocked | Administrative retry moves the row to pending, carrying previous reservations into the cumulative prior-attempt count. |
+| From                                          | Result                                                                                                                 |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Pending or due failed                         | Claim the oldest eligible unlocked row. Increment the attempt count, issue a fresh UUID and commit the lease.          |
+| In flight, current token and unexpired lease  | A confirmed XADD records its entry ID and acceptance time as published.                                                |
+| In flight, transient error or uncertain reply | Release the lease, schedule a persistent exponential delay with jitter, and end this tick.                             |
+| Expired in flight                             | Claim again with a new token; the interrupted attempt still counts.                                                    |
+| Permanent envelope error or exhausted budget  | Preserve the event and block delivery. A defective individual envelope allows other work to proceed.                   |
+| Blocked                                       | Administrative retry moves the row to pending, carrying previous reservations into the cumulative prior-attempt count. |
 
 A worker sends the stored UTF-8 bytes under the single field `envelope` using
 `XADD search.indexing.v1 *` after committing the claim. Concurrent workers may
@@ -196,6 +196,7 @@ The barrier is one durable row (migration 0032). Restart every web process and C
    ```
 
    The command reconciles first, then reads the ledger in one REPEATABLE READ transaction. It refuses to run without the barrier, refuses an incomplete ledger, never overwrites a file and removes partial files. It prints `boundary`, `roots`, `sha256` and `signature` (HMAC-SHA256 of the file).
+
 3. Reconstruct and activate in Search Service with that file, digest and signature, in authoritative mode. See `docs/reconstruction/README.md` in search-service.
 4. `search_publication_barrier release`, once the activation is observed. Events recorded since the barrier reach the new generation. Search reports events delivered again as Duplicate or Stale.
 
@@ -207,18 +208,18 @@ The snapshot holds one event per known root, including DELETE tombstones, using 
 
 All names in this table start with `PAPERLESS_SEARCH_PUBLISHER_`.
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| ENABLED | false | Enable periodic publishing on PostgreSQL. |
-| HOST, PORT | required, 6379 | Dedicated Search Valkey endpoint. |
-| TLS, USERNAME, PASSWORD_FILE, CA_FILE | true, required TLS inputs | Verify the certificate chain and server hostname. Mount a nonempty password file readable by the worker and protect it with filesystem permissions. |
-| ALLOW_INSECURE_LOCAL | false | Explicit credential-free test mode with TLS=false and host localhost, 127.0.0.1 or ::1. |
-| STREAM | search.indexing.v1 | Isolated tests can select search.indexing.v1.test.NAME. Configure the same stream on the consumer. |
-| POLL_SECONDS, TIMEOUT_SECONDS, LEASE_SECONDS | 5, 5, 30 | Tick interval, connection/socket timeout and claim duration. Allow headroom for connection setup, XADD and DB confirmation. Synchronize worker clocks. |
-| BATCH_SIZE, CYCLE_SECONDS | 10, 15 | Maximum reservations and nominal elapsed budget per tick. An in-progress I/O call can finish later. |
-| MAX_ATTEMPTS | 10 | Maximum reservations before an administrative retry. |
-| INITIAL_BACKOFF_SECONDS, MAX_BACKOFF_SECONDS | 5, 300 | Exponential retry delay bounds before jitter. |
-| MAX_PAYLOAD_BYTES | 1048576 | UTF-8 byte limit, maximum 16777216. Match the US-037 consumer limit. |
+| Setting                                      | Default                   | Meaning                                                                                                                                                |
+| -------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ENABLED                                      | false                     | Enable periodic publishing on PostgreSQL.                                                                                                              |
+| HOST, PORT                                   | required, 6379            | Dedicated Search Valkey endpoint.                                                                                                                      |
+| TLS, USERNAME, PASSWORD_FILE, CA_FILE        | true, required TLS inputs | Verify the certificate chain and server hostname. Mount a nonempty password file readable by the worker and protect it with filesystem permissions.    |
+| ALLOW_INSECURE_LOCAL                         | false                     | Explicit credential-free test mode with TLS=false and host localhost, 127.0.0.1 or ::1.                                                                |
+| STREAM                                       | search.indexing.v1        | Isolated tests can select search.indexing.v1.test.NAME. Configure the same stream on the consumer.                                                     |
+| POLL_SECONDS, TIMEOUT_SECONDS, LEASE_SECONDS | 5, 5, 30                  | Tick interval, connection/socket timeout and claim duration. Allow headroom for connection setup, XADD and DB confirmation. Synchronize worker clocks. |
+| BATCH_SIZE, CYCLE_SECONDS                    | 10, 15                    | Maximum reservations and nominal elapsed budget per tick. An in-progress I/O call can finish later.                                                    |
+| MAX_ATTEMPTS                                 | 10                        | Maximum reservations before an administrative retry.                                                                                                   |
+| INITIAL_BACKOFF_SECONDS, MAX_BACKOFF_SECONDS | 5, 300                    | Exponential retry delay bounds before jitter.                                                                                                          |
+| MAX_PAYLOAD_BYTES                            | 1048576                   | UTF-8 byte limit, maximum 16777216. Match the US-037 consumer limit.                                                                                   |
 
 Provision a dedicated ACL user on the TLS endpoint. For example, in a managed
 ACL file replace the placeholder below with the SHA-256 digest of the dedicated

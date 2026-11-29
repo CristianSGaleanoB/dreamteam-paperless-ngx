@@ -124,13 +124,13 @@ PAPERLESS_TIME_ZONE=America/La_Paz bash stack.sh up
 
 ## Cómo está armado
 
-| Pieza          | De dónde sale                                                                   |
-| -------------- | ------------------------------------------------------------------------------- |
-| Paperless      | Imagen oficial 3.2.1 con el `src/` de tu rama copiado encima, sobre PostgreSQL  |
-| ACL            | `PaperlessAcl/Dockerfile`, solo búsqueda (`Acl:Historical:Enabled=false`)       |
-| Search Service | `Dockerfile` de `search-service`                                                |
-| Valkey         | Solo TLS; el publicador puede únicamente `XADD` en el stream de indexación      |
-| Keycloak       | Modo desarrollo; los dos clientes se crean con `search_iam_provision.py`        |
+| Pieza          | De dónde sale                                                                  |
+| -------------- | ------------------------------------------------------------------------------ |
+| Paperless      | Imagen oficial 3.2.1 con el `src/` de tu rama copiado encima, sobre PostgreSQL |
+| ACL            | `PaperlessAcl/Dockerfile`, solo búsqueda (`Acl:Historical:Enabled=false`)      |
+| Search Service | `Dockerfile` de `search-service`                                               |
+| Valkey         | Solo TLS; el publicador puede únicamente `XADD` en el stream de indexación     |
+| Keycloak       | Modo desarrollo; los dos clientes se crean con `search_iam_provision.py`       |
 
 Tras cambiar código, `bash stack.sh up` vuelve a compilar lo necesario.
 
