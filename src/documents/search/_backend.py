@@ -34,12 +34,14 @@ from documents.search._schema import open_or_rebuild_index
 from documents.search._schema import wipe_index
 from documents.search._tokenizer import ascii_fold
 from documents.search._tokenizer import autocomplete_tokens
+from documents.search._tokenizer import autocomplete_written_tokens
 from documents.search._tokenizer import register_tokenizers
 from documents.utils import IterWrapper
 from documents.utils import QuerySetStream
 from documents.utils import identity
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from collections.abc import Iterable
     from collections.abc import Iterator
     from collections.abc import Sequence
@@ -96,17 +98,41 @@ def _extract_autocomplete_words(text_sources: list[str]) -> set[str]:
     return words
 
 
-def autocomplete_words(document: Document, content: str) -> set[str]:
-    """The words autocomplete offers for a document with this effective content."""
+def _autocomplete_sources(document: Document, content: str) -> list[str]:
+    """The normalized texts autocomplete reads for a document with this effective content."""
     text_sources = [document.title, content]
     if document.correspondent:
         text_sources.append(document.correspondent.name)
     if document.document_type:
         text_sources.append(document.document_type.name)
     text_sources.extend(tag.name for tag in document.tags.all())
-    return _extract_autocomplete_words(
-        [normalize_search_text(text) for text in text_sources],
-    )
+    return [normalize_search_text(text) for text in text_sources]
+
+
+def autocomplete_words(document: Document, content: str) -> set[str]:
+    """The words autocomplete offers for a document with this effective content."""
+    return _extract_autocomplete_words(_autocomplete_sources(document, content))
+
+
+def autocomplete_spellings(
+    document: Document,
+    content: str,
+    words: Collection[str],
+) -> dict[str, set[str]]:
+    """How the document writes each of ``words`` (folded autocomplete words).
+
+    Values are lowercased with their diacritics, e.g. ``{"nino": {"niño"}}``.
+    ASCII tokens fold to themselves, so only non-ASCII tokens are folded here.
+    """
+    found: dict[str, set[str]] = {}
+    for text in _autocomplete_sources(document, content):
+        if not text:
+            continue
+        for token in autocomplete_written_tokens(text):
+            word = token if token.isascii() else ascii_fold(token)
+            if word in words:
+                found.setdefault(word, set()).add(token)
+    return found
 
 
 class SearchHit(TypedDict):
