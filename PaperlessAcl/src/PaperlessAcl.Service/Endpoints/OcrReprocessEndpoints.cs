@@ -94,7 +94,7 @@ public static class OcrReprocessEndpoints
 	  correlationId = SafeIdentity(request?.Intent?.Context?.CorrelationId);
 	  stage = "correlation";
 	  if (request?.Intent?.Context is not { } identity ||
-		  context.Request.Headers["X-Correlation-ID"].ToString() != identity.CorrelationId ||
+		  !CorrelationHeader.Matches(context.Request.Headers[CorrelationHeader.Name], identity.CorrelationId) ||
 		  !Guid.TryParseExact(identity.CorrelationId, "D", out var correlation) || correlation.ToString() != identity.CorrelationId)
 		return Reject("REPROCESS_CORRELATION");
 	  stage = "execution";

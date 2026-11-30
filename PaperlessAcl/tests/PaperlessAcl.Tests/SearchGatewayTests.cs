@@ -33,6 +33,18 @@ public sealed partial class SearchGatewayTests
   private const string TextRequest = """{"mode":"TEXT","queryText":"invoice","limit":2}""";
   private const string EmptyPage = """{"hits":[],"hasMore":false,"nextCursor":null}""";
 
+  /// <summary>The address in the plain or JSON console line; stops at whitespace or a closing JSON quote.</summary>
+  [GeneratedRegex(@"Now listening on: ([^\s""]+)")]
+  private static partial Regex ListeningAddress();
+
+  /// <summary>The error body, the response header and the logs must name one and the same correlation UUID.</summary>
+  private static void AssertHeaderMatchesBody(HttpResponseMessage response, JsonElement body)
+  {
+	var id = body.GetProperty("correlationId").GetGuid();
+	Assert.NotEqual(Guid.Empty, id);
+	Assert.Equal(id.ToString("D"), Assert.Single(response.Headers.GetValues("X-Correlation-Id")));
+  }
+
   private static Dictionary<string, string?> Settings() => new()
   {
 	["Acl:SearchInbound:Enabled"] = "true",
@@ -55,6 +67,23 @@ public sealed partial class SearchGatewayTests
 
   private static IConfiguration Config(Dictionary<string, string?> settings) =>
 	  new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+  [Fact]
+  public async Task Authentication_failure_carries_the_correlation_id_in_header_body_scope_and_summary()
+  {
+	var logs = new CaptureLogs();
+	await using var gateway = await Gateway.Start(_ => Json(HttpStatusCode.OK, EmptyPage), logs: logs);
+
+	using var anonymous = await gateway.Post(TextRequest, bearer: null);
+
+	Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+	using var body = JsonDocument.Parse(await anonymous.Content.ReadAsStringAsync());
+	Assert.Equal(Correlation, body.RootElement.GetProperty("correlationId").GetString());
+	Assert.Equal(Correlation, Assert.Single(anonymous.Headers.GetValues("X-Correlation-Id")));
+	var summary = await logs.WaitFor(entry => entry.IsRequestSummary);
+	Assert.Equal(401, summary.State["StatusCode"]);
+	Assert.Equal(Correlation, summary.CorrelationId);
+  }
 
   [Theory]
   [InlineData(null)]
@@ -181,8 +210,7 @@ public sealed partial class SearchGatewayTests
 	Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
 	using var body = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
 	Assert.Equal("INVALID_QUERY", body.RootElement.GetProperty("code").GetString());
-	Assert.NotEqual(Guid.Empty, body.RootElement.GetProperty("correlationId").GetGuid());
-	Assert.False(result.Headers.Contains("X-Correlation-Id"));
+	AssertHeaderMatchesBody(result, body.RootElement);
 	Assert.Empty(gateway.Search.Requests);
   }
 
@@ -315,7 +343,7 @@ public sealed partial class SearchGatewayTests
 	  string? address = null;
 	  string? line;
 	  while (address is null && (line = await process.StandardOutput.ReadLineAsync(deadline.Token)) is not null)
-		address = Regex.Match(line, @"Now listening on: (\S+)") is { Success: true } match ? match.Groups[1].Value : null;
+		address = ListeningAddress().Match(line) is { Success: true } match ? match.Groups[1].Value : null;
 	  if (!inboundEnabled)
 	  {
 		Assert.Null(address);
@@ -378,8 +406,7 @@ public sealed partial class SearchGatewayTests
 		(line = await process.StandardOutput.ReadLineAsync(
 		  deadline.Token)) is not null)
 	  {
-		var match = Regex.Match(
-		  line, @"Now listening on: (\S+)");
+		var match = ListeningAddress().Match(line);
 
 		if (match.Success)
 		  address = match.Groups[1].Value;
@@ -485,12 +512,14 @@ public sealed partial class SearchGatewayTests
 	public SearchStub Search { get; private set; } = null!;
 
 	public static async Task<Gateway> Start(Func<CancellationToken, Task<HttpResponseMessage>> respond,
-		Dictionary<string, string?>? settings = null, HttpStatusCode identityStatus = HttpStatusCode.OK)
+		Dictionary<string, string?>? settings = null, HttpStatusCode identityStatus = HttpStatusCode.OK,
+		CaptureLogs? logs = null)
 	{
 	  var gateway = new Gateway { Search = new SearchStub(respond) };
 	  var key = new RsaSecurityKey(gateway._rsa) { KeyId = "synthetic-test-key" };
 	  var builder = WebApplication.CreateBuilder();
 	  builder.Logging.ClearProviders();
+	  if (logs is not null) builder.Logging.AddProvider(logs);
 	  builder.WebHost.UseUrls("http://127.0.0.1:0");
 	  builder.Configuration.AddInMemoryCollection(settings ?? Settings());
 	  var inbound = builder.Services.AddSearchConnectorAuthentication(builder.Configuration);
@@ -505,6 +534,8 @@ public sealed partial class SearchGatewayTests
 	  builder.Services.AddHttpClient("PaperlessAcl.Search.Token")
 		  .ConfigurePrimaryHttpMessageHandler(() => new IdentityStub(identityStatus));
 	  gateway._app = builder.Build();
+	  // The same order as Program.cs: correlation first, so authentication failures carry the id too.
+	  gateway._app.UseCorrelationLogging();
 	  gateway._app.UseAuthentication();
 	  gateway._app.UseAuthorization();
 	  gateway._app.MapSearchGateway(enabled);

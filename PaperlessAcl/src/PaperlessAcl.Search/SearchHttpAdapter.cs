@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using PaperlessAcl.Contracts;
 using PaperlessAcl.Search.Transport;
 
 namespace PaperlessAcl.Search;
@@ -55,7 +56,7 @@ public sealed class SearchHttpAdapter : ISearchAclAdapter
 	{
 	  Content = new StringContent(serialize(request), Encoding.UTF8, "application/json")
 	};
-	message.Headers.Add("X-Correlation-Id", correlationId.ToString("D"));
+	message.Headers.Add(CorrelationHeader.Name, correlationId.ToString("D"));
 	using var deadline = new CancellationTokenSource(_options.RequestTimeout, _timeProvider);
 	using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
 	var token = linked.Token;

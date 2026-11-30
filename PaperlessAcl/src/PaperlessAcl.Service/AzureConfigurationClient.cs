@@ -13,7 +13,7 @@ public sealed class AzureConfigurationClient(IHttpClientFactory clients, IConfig
   {
 	using var request = new HttpRequestMessage(method, Origin + "/admin/azure");
 	request.Headers.Authorization = AuthenticationHeaderValue.Parse(bearer);
-	request.Headers.Add("X-Correlation-ID", correlation);
+	request.Headers.Add(CorrelationHeader.Name, correlation);
 	if (body is not null) request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
 	using var response = await clients.CreateClient("azure-configuration").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 	return ((int)response.StatusCode, await ReadBoundedAsync(response.Content, ct));
@@ -33,14 +33,14 @@ public sealed class AzureConfigurationClient(IHttpClientFactory clients, IConfig
 	  })
 	};
 	var correlation = Guid.NewGuid().ToString();
-	tokenRequest.Headers.Add("X-Correlation-ID", correlation);
+	tokenRequest.Headers.Add(CorrelationHeader.Name, correlation);
 	var http = clients.CreateClient("azure-configuration");
 	using var tokenResponse = await http.SendAsync(tokenRequest, HttpCompletionOption.ResponseHeadersRead, ct);
 	if (!tokenResponse.IsSuccessStatusCode) throw new HttpRequestException("Policy authentication unavailable.");
 	using var token = JsonDocument.Parse(await ReadBoundedAsync(tokenResponse.Content, ct));
 	using var request = new HttpRequestMessage(HttpMethod.Get, Origin + "/admin/azure/policies");
 	request.Headers.Authorization = new("Bearer", token.RootElement.GetProperty("access_token").GetString());
-	request.Headers.Add("X-Correlation-ID", correlation);
+	request.Headers.Add(CorrelationHeader.Name, correlation);
 	using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 	if (!response.IsSuccessStatusCode) throw new HttpRequestException("Policy registry unavailable.");
 	return await ReadBoundedAsync(response.Content, ct);
@@ -76,7 +76,7 @@ public sealed class AzureConfigurationClient(IHttpClientFactory clients, IConfig
   {
 	app.MapMethods("/api/ocr/configuration", ["GET", "PUT"], async Task<IResult> (HttpContext context, AzureConfigurationClient client, CancellationToken ct) =>
 	{
-	  if (!context.Request.IsHttps || !Guid.TryParse(context.Request.Headers["X-Correlation-ID"], out _)) return Results.BadRequest();
+	  if (!context.Request.IsHttps || !CorrelationHeader.TryGetGuid(context.Request.Headers[CorrelationHeader.Name], out _)) return Results.BadRequest();
 	  context.Response.Headers.CacheControl = "no-store";
 	  try
 	  {
@@ -88,7 +88,7 @@ public sealed class AzureConfigurationClient(IHttpClientFactory clients, IConfig
 		  if (count > 8192) return Results.BadRequest();
 		  body = System.Text.Encoding.UTF8.GetString(buffer, 0, count);
 		}
-		var response = await client.ForwardAsync(new(context.Request.Method), body, context.Request.Headers.Authorization.ToString(), context.Request.Headers["X-Correlation-ID"].ToString(), ct);
+		var response = await client.ForwardAsync(new(context.Request.Method), body, context.Request.Headers.Authorization.ToString(), context.Request.Headers[CorrelationHeader.Name].ToString(), ct);
 		if (response.Status != 200) return Results.Json(new { error = response.Status == 409 ? "OCR_CONFIGURATION_CONFLICT" : "OCR_CONFIGURATION_REJECTED" }, statusCode: response.Status is 400 or 409 ? response.Status : 503);
 		return Results.Content(response.Body, "application/json", statusCode: 200);
 	  }
@@ -98,7 +98,7 @@ public sealed class AzureConfigurationClient(IHttpClientFactory clients, IConfig
 	app.MapGet("/api/ocr/configuration/policy", async Task<IResult> (HttpContext context, AzureConfigurationClient client, CancellationToken ct) =>
 	{
 	  context.Response.Headers.CacheControl = "no-store";
-	  if (!context.Request.IsHttps || !Guid.TryParse(context.Request.Headers["X-Correlation-ID"], out _)) return Results.BadRequest();
+	  if (!context.Request.IsHttps || !CorrelationHeader.TryGetGuid(context.Request.Headers[CorrelationHeader.Name], out _)) return Results.BadRequest();
 	  try { return Results.Content(await client.PoliciesAsync(ct), "application/json"); }
 	  catch (Exception error) when (error is HttpRequestException or IOException or JsonException or InvalidOperationException or OperationCanceledException)
 	  { return Results.StatusCode(503); }
