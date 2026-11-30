@@ -176,7 +176,11 @@ def write_config(ocr, provider, pin, connector, cloud, binding=None):
         (
             "acl.env",
             acl_config(
-                connector, pin, cloud, binding["cloud_policy_digests"], search=search
+                connector,
+                pin,
+                cloud,
+                binding["cloud_policy_digests"],
+                search=search,
             ),
         ),
         (

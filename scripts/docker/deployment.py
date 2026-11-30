@@ -352,7 +352,7 @@ def compose(*args):
         ]
         try:
             search = bool(
-                json.loads((STATE / "integration.json").read_text()).get("search")
+                json.loads((STATE / "integration.json").read_text()).get("search"),
             )
         except (OSError, ValueError):
             search = False
@@ -588,7 +588,7 @@ def main():
             )
             try:
                 search = bool(
-                    json.loads((STATE / "integration.json").read_text()).get("search")
+                    json.loads((STATE / "integration.json").read_text()).get("search"),
                 )
             except (OSError, ValueError):
                 search = False
