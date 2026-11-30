@@ -95,6 +95,11 @@ LABEL org.opencontainers.image.licenses="GPL-3.0-only"
 
 ARG DEBIAN_FRONTEND=noninteractive
 
+# Owner of /usr/src/paperless. Integrated deployments build with the uid/gid the
+# container is mapped to at runtime so startup never has to re-own the tree.
+ARG PAPERLESS_UID=1000
+ARG PAPERLESS_GID=1000
+
 # Buildx provided, must be defined to use though
 ARG TARGETARCH
 
@@ -177,7 +182,7 @@ WORKDIR /usr/src/paperless/src/
 
 # Python dependencies
 # Change pretty frequently
-COPY --chown=1000:1000 ["pyproject.toml", "uv.lock", "/usr/src/paperless/src/"]
+COPY --chown=${PAPERLESS_UID}:${PAPERLESS_GID} ["pyproject.toml", "uv.lock", "/usr/src/paperless/src/"]
 
 # Packages needed only for building a few quick Python
 # dependencies
@@ -211,18 +216,18 @@ RUN set -eux \
     && truncate --size 0 /var/log/*log
 
 # copy backend
-COPY --chown=1000:1000 ./src ./
+COPY --chown=${PAPERLESS_UID}:${PAPERLESS_GID} ./src ./
 
 # copy frontend
-COPY --from=compile-frontend --chown=1000:1000 /src/src/documents/static/frontend/ ./documents/static/frontend/
+COPY --from=compile-frontend --chown=${PAPERLESS_UID}:${PAPERLESS_GID} /src/src/documents/static/frontend/ ./documents/static/frontend/
 
 # add users, setup scripts
 # Mount the compiled frontend to expected location
 RUN set -eux \
   && sed -i '1s|^#!/usr/bin/env python3|#!/command/with-contenv python3|' manage.py \
   && echo "Setting up user/group" \
-    && addgroup --gid 1000 paperless \
-    && useradd --uid 1000 --gid paperless --home-dir /usr/src/paperless paperless \
+    && addgroup --gid "${PAPERLESS_GID}" paperless \
+    && useradd --uid "${PAPERLESS_UID}" --gid paperless --home-dir /usr/src/paperless paperless \
   && echo "Creating volume directories" \
     && mkdir --parents --verbose /usr/src/paperless/data \
     && mkdir --parents --verbose /usr/src/paperless/media \

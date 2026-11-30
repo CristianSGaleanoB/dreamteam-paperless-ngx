@@ -143,6 +143,12 @@ manifest and existing private connector inputs. It creates no substitute OCR dat
 broker or IAM. The main README retains optional Cloud and provider-recovery procedures;
 no Azure configuration is needed for Local OCR.
 
+`integrate.sh` records the uid/gid the integrated webserver runs as (`SD6_PAPERLESS_UID`
+and `SD6_PAPERLESS_GID`, from `PAPERLESS_UID` in `scripts/docker/integrate.py`), and
+`build.sh` builds the image with that owner. Startup then has nothing to re-own, which
+otherwise takes minutes on Docker Desktop/WSL. Rebuild after re-running `integrate.sh` on
+an existing installation; standalone builds keep uid/gid 1000.
+
 Fresh projects generate `paperless-webserver-1`, `paperless-db-1`,
 `paperless-broker-1`, `paperless-tika-1`, `paperless-gotenberg-1` and, when integrated,
 `paperless-acl-1`. Fresh source image tags are `paperless/django:local` and
