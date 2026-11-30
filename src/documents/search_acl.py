@@ -18,6 +18,7 @@ import logging
 import re
 import ssl
 import time
+from collections import Counter
 from contextlib import ExitStack
 from contextlib import contextmanager
 from html import escape
@@ -42,6 +43,7 @@ from documents.search import SearchHit
 from documents.search import SearchMode
 from documents.search import SearchQueryError
 from documents.search import ascii_fold
+from documents.search import autocomplete_spellings
 from documents.search import autocomplete_words
 from documents.search import normalize_search_text
 from documents.versioning import annotate_effective_content
@@ -299,7 +301,7 @@ def autocomplete(
         if bound and (len(result) < limit or counts[result[-1]] <= bound):
             raise _DependencyFailure("autocomplete ranking changed")
         check_deadline()
-        return result
+        return _written_forms(current, result, by_root, check_deadline)
 
     with (
         _acl_session(
@@ -474,6 +476,15 @@ def _current_words(
     doc_ids: Collection[int],
 ) -> Iterator[tuple[int, set[str]]]:
     """The words of each root document among ``doc_ids`` the user may view now."""
+    for document, content in _root_documents(user, doc_ids):
+        yield document.pk, autocomplete_words(document, content)
+
+
+def _root_documents(
+    user: User,
+    doc_ids: Collection[int],
+) -> Iterator[tuple[Document, str]]:
+    """Each root document among ``doc_ids`` the user may view now, with its effective content."""
     documents = (
         annotate_effective_content(
             _viewable(user, doc_ids).filter(root_document__isnull=True),
@@ -483,8 +494,54 @@ def _current_words(
     )
     # Small chunks: a caller stops at the first document that has its word
     for document in documents.iterator(chunk_size=20):
-        content = document.get_effective_content() or ""
-        yield document.pk, autocomplete_words(document, content)
+        yield document, document.get_effective_content() or ""
+
+
+# Supporting documents read per suggestion to find how its word is written.
+_SPELLING_ROOTS = 3
+
+
+def _written_forms(
+    user: User,
+    words: list[str],
+    by_root: dict[int, set[str]],
+    check_deadline: Callable[[], None],
+) -> list[str]:
+    """Show each folded suggestion as the user's visible documents write it.
+
+    Ranking, validation and matching stay on the folded word; only the shown text
+    changes, so ``niñ`` and ``nin`` both suggest ``niño``. The spelling used by most
+    of a few supporting documents wins, a tie keeps the accented form, and a word
+    with no visible spelling is shown folded.
+    """
+    remaining = dict.fromkeys(words, _SPELLING_ROOTS)
+    wanted: dict[int, set[str]] = {}
+    for root in sorted(by_root):
+        needed = {word for word in by_root[root] if remaining.get(word)}
+        if needed:
+            wanted[root] = needed
+            for word in needed:
+                remaining[word] -= 1
+        if not any(remaining.values()):
+            break
+    votes: dict[str, Counter[str]] = {word: Counter() for word in words}
+    for document, content in _root_documents(user, list(wanted)):
+        check_deadline()
+        for word, spellings in autocomplete_spellings(
+            document,
+            content,
+            wanted[document.pk],
+        ).items():
+            votes[word].update(spellings)
+    return [
+        min(
+            votes[word],
+            key=lambda spelling: (-votes[word][spelling], spelling.isascii(), spelling),
+        )
+        if votes[word]
+        else word
+        for word in words
+    ]
 
 
 @contextmanager

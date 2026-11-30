@@ -220,6 +220,20 @@ def autocomplete_tokens(text: str) -> list[str]:
     return _AUTOCOMPLETE_ANALYZER.analyze(text)
 
 
+# Same token boundaries as _AUTOCOMPLETE_ANALYZER, without folding: each token
+# folds to exactly one autocomplete word, and keeps the accents it was written with.
+_AUTOCOMPLETE_WRITTEN_ANALYZER: Final = (
+    tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.simple())
+    .filter(tantivy.Filter.lowercase())
+    .build()
+)
+
+
+def autocomplete_written_tokens(text: str) -> list[str]:
+    """Tokenize text like ``autocomplete_tokens`` but keep diacritics (lowercased only)."""
+    return _AUTOCOMPLETE_WRITTEN_ANALYZER.analyze(text)
+
+
 def ascii_fold(text: str) -> str:
     """Fold text to ASCII using the same mapping as the content tokenizers.
 

@@ -1205,6 +1205,36 @@ def verified_terms(acl: FakeAcl) -> list[str]:
 
 
 class TestAutocomplete:
+    def test_suggestions_keep_the_accents_they_are_written_with(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        accented = DocumentFactory.create(title="Factura", content="El niño y la niña")
+        plain = DocumentFactory.create(title="Nota", content="nino")
+        acl.suggestions = [["nina", "nino"]]
+        acl.support = {"nino": [[accented.pk, plain.pk]], "nina": [[accented.pk]]}
+
+        response = suggest(admin_client, "niñ")
+
+        assert response.status_code == status.HTTP_200_OK
+        # Ranked by the folded word; the tie between "niño" and "nino" keeps the accent.
+        assert response.data == ["niño", "niña"]
+        # Matching still uses the folded prefix, so unaccented input finds them too.
+        assert acl.sent("suggestions")[0]["prefix"] == "nin"
+
+    def test_unaccented_corpus_suggests_its_own_spelling(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+    ) -> None:
+        document = DocumentFactory.create(content="Nino Invoice")
+        acl.suggestions = [["invoice", "nino"]]
+        acl.support = {"invoice": [[document.pk]], "nino": [[document.pk]]}
+
+        assert suggest(admin_client, "in").data == ["invoice"]
+        assert suggest(admin_client, "niñ").data == ["nino"]
+
     def test_content_change_during_final_revalidation_fails_closed(
         self,
         acl: FakeAcl,

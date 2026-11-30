@@ -4,6 +4,7 @@ from documents.search._backend import SearchMode
 from documents.search._backend import TantivyBackend
 from documents.search._backend import TantivyRelevanceList
 from documents.search._backend import WriteBatch
+from documents.search._backend import autocomplete_spellings
 from documents.search._backend import autocomplete_words
 from documents.search._backend import get_backend
 from documents.search._backend import reset_backend
@@ -31,6 +32,7 @@ __all__ = [
     "TantivyRelevanceList",
     "WriteBatch",
     "ascii_fold",
+    "autocomplete_spellings",
     "autocomplete_words",
     "get_backend",
     "needs_rebuild",
