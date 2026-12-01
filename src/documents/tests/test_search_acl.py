@@ -1875,3 +1875,72 @@ class TestLegacyBehaviourIsKept:
         assert edit.status_code == status.HTTP_200_OK
         assert ai == []
         assert httpx_mock.get_requests() == []
+
+
+def backend_events(caplog: pytest.LogCaptureFixture) -> list[dict]:
+    return [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "paperless.search"
+    ]
+
+
+class TestSearchBackendEvent:
+    """One structured event per search says which engine served it (Lab 9)."""
+
+    def test_delegated_search_reports_search_service(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        document = DocumentFactory.create(content="invoice")
+        acl.suggestions = [["invoice"]]
+        acl.support = {"invoice": [[document.pk]]}
+
+        with caplog.at_level(logging.INFO, logger="paperless.search"):
+            assert suggest(admin_client).status_code == status.HTTP_200_OK
+
+        [event] = backend_events(caplog)
+        assert event["event"] == "search.backend.selected"
+        assert event["backend"] == "search-service"
+        assert event["operation"] == "autocomplete"
+        assert event["outcome"] == "ok"
+        assert event["duration_ms"] >= 0
+        # The same ID the ACL calls carried, so Loki can join both sides.
+        assert event["correlation_id"] == str(UUID(event["correlation_id"]))
+
+    def test_failed_delegation_is_reported(
+        self,
+        acl: FakeAcl,
+        admin_client: APIClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        acl.override = error_response(503, "SERVICE_UNAVAILABLE")
+
+        with caplog.at_level(logging.INFO, logger="paperless.search"):
+            assert suggest(admin_client).status_code == 503
+
+        [event] = backend_events(caplog)
+        assert (event["backend"], event["outcome"]) == ("search-service", "failed")
+
+    def test_local_search_reports_tantivy(
+        self,
+        settings: Settings,
+        admin_client: APIClient,
+        mocker: MockerFixture,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        settings.SEARCH_ACL = None
+        mocker.patch.object(TantivyBackend, "autocomplete", return_value=["invoice"])
+
+        with caplog.at_level(logging.INFO, logger="paperless.search"):
+            assert suggest(admin_client).data == ["invoice"]
+
+        [event] = backend_events(caplog)
+        assert (event["backend"], event["operation"], event["outcome"]) == (
+            "tantivy",
+            "autocomplete",
+            "ok",
+        )
+        assert "correlation_id" not in event

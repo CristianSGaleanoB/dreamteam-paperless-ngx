@@ -120,6 +120,54 @@ class ContractDeploymentTests(unittest.TestCase):
             self.assertNotIn("synthetic-do-not-print", message)
             self.assertFalse((root / "absent").exists())
 
+    def test_integrated_uid_has_one_source_and_reaches_the_image_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, _, integration = self.fixture(root)
+            uid = str(integration.PAPERLESS_UID)
+            pin = "a" * 64
+            runtime = integration.django_config(pin, cloud=False)
+            self.assertEqual(
+                (runtime["USERMAP_UID"], runtime["USERMAP_GID"]),
+                (uid, uid),
+            )
+            values = integration.integration_values(root / "ocr", pin, {})
+            self.assertEqual(
+                (str(values["SD6_PAPERLESS_UID"]), str(values["SD6_PAPERLESS_GID"])),
+                (uid, uid),
+            )
+
+            def build_args():
+                with patch.object(sys, "stdout", io.StringIO()):
+                    model = integration.dev.config()
+                return model["services"]["webserver"]["build"]["args"]
+
+            # Standalone builds keep the upstream ids; integrated ones bake the
+            # runtime id so startup never has to re-own the home tree.
+            standalone = build_args()
+            self.assertEqual(
+                (standalone["PAPERLESS_UID"], standalone["PAPERLESS_GID"]),
+                ("1000", "1000"),
+            )
+            # Compose interpolation only sees saved env files (docker() drops the
+            # process environment); feed it the same values integration-compose.env
+            # carries, without touching the integrity-checked generated inputs.
+            extra = root / "integration-compose.env"
+            extra.write_text("".join(f"{k}='{v}'\n" for k, v in values.items()))
+            dev = integration.dev
+            real_compose = dev.compose
+
+            def compose_with_ids(*args):
+                command = real_compose(*args)
+                return [*command[:2], "--env-file", str(extra), *command[2:]]
+
+            with patch.object(dev, "compose", compose_with_ids):
+                integrated = build_args()
+            self.assertEqual(
+                (integrated["PAPERLESS_UID"], integrated["PAPERLESS_GID"]),
+                (uid, uid),
+            )
+
     def test_failed_integration_retry_preserves_private_state_without_specs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

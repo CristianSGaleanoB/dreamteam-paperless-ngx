@@ -20,6 +20,12 @@ spec = importlib.util.spec_from_file_location(
 dev = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dev)
 
+# The one uid/gid the integrated Paperless webserver runs as. The ACL and OCR
+# shared-state ACLs grant it access, and the image is built with it
+# (SD6_PAPERLESS_UID/GID -> Dockerfile PAPERLESS_UID/GID) so container startup
+# does not have to re-own the whole home tree to this id.
+PAPERLESS_UID = 1654
+
 
 def example(path):
     return dict(
@@ -47,8 +53,8 @@ def django_config(pin, cloud, *, cloud_pin=None, search=False):
         PAPERLESS_OCR_I7_MAXIMUM_TEXT_BYTES="2097152",
         PAPERLESS_OCR_I7_MAXIMUM_PDF_BYTES="20971520",
         PAPERLESS_OCR_I7_MAXIMUM_RESPONSE_BYTES="33554432",
-        USERMAP_UID="1654",
-        USERMAP_GID="1654",
+        USERMAP_UID=str(PAPERLESS_UID),
+        USERMAP_GID=str(PAPERLESS_UID),
         PAPERLESS_OCR_SERVICE_CLOUD_POLICY_DIGEST=(
             cloud_pin if cloud_pin is not None else pin if cloud else ""
         ),
@@ -146,6 +152,8 @@ def integration_values(ocr, pin, connector, local_pin=None):
         SD6_ACL_ENV_FILE=dev.STATE / "acl.env",
         SD6_CONNECTOR_SECRET_ROOT=dev.STATE / "connector",
         SD6_MULTIFORMAT_MANIFEST_SHA256=local_pin or pin,
+        SD6_PAPERLESS_UID=PAPERLESS_UID,
+        SD6_PAPERLESS_GID=PAPERLESS_UID,
     )
     project = (
         connector.get("network_project") or connector.get("project") or "sd6-ocr-dev"
@@ -238,11 +246,15 @@ def ensure_search_secrets(private, connector):
             continue
         path.write_text(connector[key])
         path.chmod(0o600)
-        subprocess.run(
-            ["setfacl", "-m", "u:1654:r", str(path)],
-            check=True,
-            capture_output=True,
-        )
+        grant_paperless_access(path, "r")
+
+
+def grant_paperless_access(path, permissions):
+    subprocess.run(
+        ["setfacl", "-m", f"u:{PAPERLESS_UID}:{permissions}", str(path)],
+        check=True,
+        capture_output=True,
+    )
 
 
 def atomic_write(path, content):
@@ -340,16 +352,8 @@ def main():
     private.mkdir(mode=0o700)
     (private / "oauth-secret").write_text(connector["django_client_secret"])
     (private / "oauth-secret").chmod(0o600)
-    subprocess.run(
-        ["setfacl", "-m", "u:1654:rx", str(private)],
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["setfacl", "-m", "u:1654:r", str(private / "oauth-secret")],
-        check=True,
-        capture_output=True,
-    )
+    grant_paperless_access(private, "rx")
+    grant_paperless_access(private / "oauth-secret", "r")
     if search:
         ensure_search_secrets(private, connector)
     write_config(ocr, provider, pin, connector, cloud, binding)

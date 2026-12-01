@@ -13,6 +13,7 @@ is disabled.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -21,8 +22,10 @@ import time
 from collections import Counter
 from contextlib import ExitStack
 from contextlib import contextmanager
+from contextvars import ContextVar
 from html import escape
 from html import unescape
+from time import perf_counter
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Final
@@ -96,6 +99,50 @@ class _DependencyFailure(Exception):
     """Carries a reason that is safe to log: no query, secret, token or body."""
 
 
+# One structured line per search operation telling which engine served it, so
+# operators can see whether the new Search Service or local Tantivy did the work.
+# It carries no query, user or document data.
+_events = logging.getLogger("paperless.search")
+# The ACL session's correlation ID, read back by the operation that opened it.
+_correlation: ContextVar[str | None] = ContextVar("search_correlation", default=None)
+
+
+def _observed(operation: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Log ``search.backend.selected`` with backend, outcome and duration."""
+
+    def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(function)
+        def observed(*args: Any, **kwargs: Any) -> Any:
+            backend = "tantivy" if settings.SEARCH_ACL is None else "search-service"
+            scope = _correlation.set(None)
+            started = perf_counter()
+            outcome = "failed"
+            try:
+                result = function(*args, **kwargs)
+                outcome = "ok"
+                return result
+            except SearchQueryError:
+                outcome = "invalid_query"
+                raise
+            finally:
+                record: dict[str, Any] = {
+                    "event": "search.backend.selected",
+                    "backend": backend,
+                    "operation": operation,
+                    "outcome": outcome,
+                    "duration_ms": round((perf_counter() - started) * 1000, 1),
+                }
+                if (correlation_id := _correlation.get()) is not None:
+                    record["correlation_id"] = correlation_id
+                _correlation.reset(scope)
+                _events.info(json.dumps(record, sort_keys=True))
+
+        return observed
+
+    return decorate
+
+
+@_observed("search")
 def search_document_ids(
     backend: TantivyBackend,
     query: str,
@@ -139,6 +186,7 @@ def search_document_ids(
     return _candidate_ids(config, request, user, limit)
 
 
+@_observed("similar")
 def similar_document_ids(
     backend: TantivyBackend,
     seed_id: int,
@@ -166,6 +214,7 @@ def similar_document_ids(
     return [doc_id for doc_id in ids if doc_id != seed_id][:limit]
 
 
+@_observed("highlight")
 def highlight_page(
     backend: TantivyBackend,
     query: str,
@@ -208,6 +257,7 @@ def highlight_page(
     ]
 
 
+@_observed("autocomplete")
 def autocomplete(
     backend: TantivyBackend,
     term: str,
@@ -557,6 +607,7 @@ def _acl_session(
     except an error the user can fix by editing the query.
     """
     correlation_id = str(uuid4())
+    _correlation.set(correlation_id)
     deadline = (
         deadline if deadline is not None else time.monotonic() + _TRAVERSAL_SECONDS
     )

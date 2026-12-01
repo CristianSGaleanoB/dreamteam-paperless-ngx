@@ -80,7 +80,8 @@ public sealed partial class SearchGatewayTests
 	await AssertError(forbidden, HttpStatusCode.Forbidden, "FORBIDDEN_SERVICE", retryable: false);
 	using var uncorrelated = await gateway.Post(request, correlation: [], path: path);
 	await AssertErrorShape(uncorrelated, HttpStatusCode.BadRequest, "INVALID_QUERY", retryable: false);
-	Assert.False(uncorrelated.Headers.Contains("X-Correlation-Id"));
+	using var body = JsonDocument.Parse(await uncorrelated.Content.ReadAsStringAsync());
+	AssertHeaderMatchesBody(uncorrelated, body.RootElement);
 	Assert.Empty(gateway.Search.Requests);
   }
 

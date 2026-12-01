@@ -27,6 +27,8 @@ if (processingEnabled)
 {
   _ = app.Services.GetRequiredService<PaperlessAcl.Ocr.Infrastructure.Events.OcrEventConnector>();
 }
+// Correlation scope and request summary wrap everything below, authentication failures included.
+app.UseCorrelationLogging();
 if (processingEnabled || searchAuthenticationEnabled)
 {
   app.UseAuthentication();

@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Http.Features;
+using PaperlessAcl.Contracts;
 using PaperlessAcl.Search;
 using PaperlessAcl.Search.Transport;
 
@@ -11,7 +12,6 @@ public static class SearchEndpoints
   // Fits two 4096 code point strings even when every character is JSON-escaped, and the three of a
   // suggestion request with its largest viewer unless all of them are escaped supplementary characters.
   private const int MaxRequestBytes = 128 * 1024;
-  private const string CorrelationHeader = "X-Correlation-Id";
   private const string QueryTooLong = "QUERY_TOO_LONG";
   // The suggestion operations declare no QUERY_TOO_LONG code.
   private const string InvalidQuery = "INVALID_QUERY";
@@ -31,7 +31,7 @@ public static class SearchEndpoints
   }
 
   internal static Task WriteAuthenticationError(HttpContext context, int status, string code) =>
-	  Error(status, code, retryable: false, Correlate(context) ?? Guid.NewGuid()).ExecuteAsync(context);
+	  Error(status, code, retryable: false, ResponseCorrelation(context)).ExecuteAsync(context);
 
   /// <summary>The one pipeline behind every query route: correlation, body bound, validation, call and errors.</summary>
   private static void MapQuery<TRequest, TResponse>(
@@ -42,7 +42,12 @@ public static class SearchEndpoints
 	  {
 		var logger = loggers.CreateLogger(typeof(SearchEndpoints));
 		if (Correlate(context) is not { } correlationId)
-		  return Error(StatusCodes.Status400BadRequest, InvalidQuery, false, Guid.NewGuid());
+		{
+		  var replacement = ResponseCorrelation(context);
+		  logger.LogWarning("Search request rejected: correlation header is not exactly one UUID. ResponseCorrelationId={ResponseCorrelationId}",
+			  replacement);
+		  return Error(StatusCodes.Status400BadRequest, InvalidQuery, false, replacement);
+		}
 		try
 		{
 		  if (await ReadBodyAsync(context, ct) is not { } body)
@@ -71,12 +76,19 @@ public static class SearchEndpoints
 		}
 	  });
 
-  /// <summary>Echoes the single request correlation UUID, or returns null when there is none.</summary>
-  private static Guid? Correlate(HttpContext context)
+  /// <summary>The single request correlation UUID (already echoed by the correlation middleware), or null.</summary>
+  private static Guid? Correlate(HttpContext context) =>
+	  CorrelationHeader.TryGetUuid(context.Request.Headers[CorrelationHeader.Name], out var correlationId) ? correlationId : null;
+
+  /// <summary>
+  /// The UUID for an error body: the request's id when it is one (the middleware generates UUIDs), else a new one
+  /// that the response header then carries too, so body and header always agree.
+  /// </summary>
+  private static Guid ResponseCorrelation(HttpContext context)
   {
-	var values = context.Request.Headers[CorrelationHeader];
-	if (values.Count != 1 || !Guid.TryParseExact(values[0], "D", out var correlationId)) return null;
-	context.Response.Headers[CorrelationHeader] = values[0];
+	if (Guid.TryParseExact(context.GetCorrelationId(), "D", out var correlationId)) return correlationId;
+	correlationId = Guid.NewGuid();
+	context.Response.Headers[CorrelationHeader.Name] = correlationId.ToString("D");
 	return correlationId;
   }
 

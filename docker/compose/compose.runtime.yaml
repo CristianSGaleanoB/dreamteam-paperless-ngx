@@ -17,10 +17,22 @@ services:
   webserver:
     labels: *runtime-labels
     # Fresh-volume initialization and the first HTTP worker took 177 seconds
-    # in bounded cold-start qualification. Preserve the image probe and retries.
+    # in bounded cold-start qualification, but ~327 seconds (and still
+    # initializing after 7 minutes on a recreate) on Docker Desktop/WSL, where
+    # the cause was remapping the image user to the integrated uid on every start.
+    # Images built through scripts/docker/build.sh bake that uid in (build args
+    # below), so no remap happens at runtime; the bound covers slow hosts anyway.
+    # start_period only keeps early probe failures from counting; the container
+    # turns healthy as soon as a probe passes, so faster hosts are not slowed.
+    # Preserve the image probe, interval and retries.
     healthcheck:
-      start_period: 180s
-    build: {context: ../.., dockerfile: Dockerfile}
+      start_period: 600s
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      args:
+        PAPERLESS_UID: ${SD6_PAPERLESS_UID:-1000}
+        PAPERLESS_GID: ${SD6_PAPERLESS_GID:-1000}
     image: ${SD6_PAPERLESS_IMAGE:-${SD6_IMAGE_PROJECT:-${COMPOSE_PROJECT_NAME}}/django:local}
     ports: !override ['127.0.0.1:${SD6_WEB_PORT:-18000}:8000']
     env_file: !override
