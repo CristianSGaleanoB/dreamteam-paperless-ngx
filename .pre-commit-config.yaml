@@ -39,7 +39,7 @@ repos:
   - repo: https://github.com/rbubley/mirrors-prettier
     # See https://github.com/prettier/prettier/issues/15742 for the fork reason
 
-    rev: 'v3.9.6'
+    rev: 'v3.10.2'
     hooks:
       - id: prettier
         types_or:
@@ -47,17 +47,17 @@ repos:
           - ts
           - markdown
         additional_dependencies:
-          - prettier@3.9.6
+          - prettier@3.10.2
           - 'prettier-plugin-organize-imports@4.3.0'
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Python hooks
 
-    rev: v0.16.5
+    rev: v0.17.6
     hooks:
       - id: ruff-check
       - id: ruff-format
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: "v2.28.1"
+    rev: "v2.31.4"
     hooks:
       - id: pyproject-fmt
         additional_dependencies: [tomli]
